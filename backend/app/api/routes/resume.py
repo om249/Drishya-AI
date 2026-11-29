@@ -2,13 +2,13 @@
 from io import BytesIO
 import logging
 
-import os
 import uuid
 from pathlib import Path
+from zipfile import ZipFile
+from starlette.concurrency import run_in_threadpool
 
 from fastapi.responses import FileResponse
 
-from sqlalchemy import delete
 from docx import Document
 from fastapi import (
     APIRouter,
@@ -18,7 +18,7 @@ from fastapi import (
     UploadFile,
     status,
 )
-from pypdf import PdfReader
+from pypdf import PdfReader, apply_configuration
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from typing import Annotated
@@ -58,6 +58,12 @@ DbSession = Annotated[Session, Depends(get_db)]
 logger = logging.getLogger(__name__)
 
 MAX_FILE_SIZE = 5 * 1024 * 1024
+MAX_TEXT_LENGTH = 100_000
+MAX_DOCX_EXPANDED_BYTES = 24 * 1024 * 1024
+CONTENT_TYPES = {
+    ".pdf": "application/pdf",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+}
 
 ALLOWED_EXTENSIONS = {
     ".pdf": "pdf",
@@ -65,12 +71,27 @@ ALLOWED_EXTENSIONS = {
 }
 
 
+class ResumeDocumentError(ValueError):
+    pass
+
+
 def extract_pdf_text(file_bytes: bytes) -> str:
+    with apply_configuration(
+        maximum_declared_stream_length=8_000_000,
+        zlib_maximum_output_length=8_000_000,
+        stream_decoding_work_maximum_length=28_000_000,
+        xform_maximum_invocations_per_extraction=500,
+        jbig2dec_binary=None,
+    ):
+        return read_pdf_pages(file_bytes)
+
+
+def read_pdf_pages(file_bytes: bytes) -> str:
     try:
-        reader = PdfReader(BytesIO(file_bytes))
+        reader = PdfReader(BytesIO(file_bytes), root_object_recovery_limit=1000, xref_stream_maximum_entries=25000)
 
         if reader.is_encrypted:
-            raise ValueError("Password-protected PDFs are not supported.")
+            raise ResumeDocumentError("Password-protected PDFs are not supported.")
 
         extracted = []
 
@@ -79,14 +100,22 @@ def extract_pdf_text(file_bytes: bytes) -> str:
 
         return "\n".join(extracted).strip()
 
-    except ValueError:
+    except ResumeDocumentError:
         raise
     except Exception as error:
-        raise ValueError("Could not read this PDF file.") from error
+        raise ResumeDocumentError("Could not read this PDF file.") from error
 
 
 def extract_docx_text(file_bytes: bytes) -> str:
     try:
+        with ZipFile(BytesIO(file_bytes)) as archive:
+            entries = archive.infolist()
+            names = {entry.filename for entry in entries}
+            if (len(entries) > 256 or len(names) != len(entries)
+                    or sum(entry.file_size for entry in entries) > MAX_DOCX_EXPANDED_BYTES):
+                raise ResumeDocumentError("The DOCX document is too large to process.")
+            if not {"[Content_Types].xml", "word/document.xml"} <= names:
+                raise ResumeDocumentError("The uploaded file is not a DOCX document.")
         document = Document(BytesIO(file_bytes))
 
         paragraphs = [
@@ -108,10 +137,21 @@ def extract_docx_text(file_bytes: bytes) -> str:
                 if cells:
                     table_text.append(" | ".join(cells))
 
-        return "\n".join(paragraphs + table_text).strip()
+        text = "\n".join(paragraphs + table_text).strip()
+        if len(text) > MAX_TEXT_LENGTH:
+            raise ResumeDocumentError("The resume contains too much text.")
+        return text
 
+    except ResumeDocumentError:
+        raise
     except Exception as error:
-        raise ValueError("Could not read this DOCX file.") from error
+        raise ResumeDocumentError("Could not read this DOCX file.") from error
+
+
+def owned_file_path(path: Path, user_id: int) -> bool:
+    root = RESUME_STORAGE_DIR.resolve()
+    user_root = (root / str(user_id)).resolve()
+    return user_root == root / str(user_id) and path.resolve().is_relative_to(user_root)
 
 
 def validate_file_signature(
@@ -146,6 +186,8 @@ async def upload_resume(
             detail="Only PDF and DOCX resumes are supported.",
         )
 
+    if file.content_type not in (None, "application/octet-stream", CONTENT_TYPES[extension]):
+        raise HTTPException(status_code=415, detail="The file type does not match the selected document.")
     file_bytes = await file.read(MAX_FILE_SIZE + 1)
 
     if not file_bytes:
@@ -168,11 +210,11 @@ async def upload_resume(
 
     try:
         if extension == ".pdf":
-            extracted_text = extract_pdf_text(file_bytes)
+            extracted_text = await run_in_threadpool(extract_pdf_text, file_bytes)
         else:
-            extracted_text = extract_docx_text(file_bytes)
+            extracted_text = await run_in_threadpool(extract_docx_text, file_bytes)
 
-    except ValueError as error:
+    except ResumeDocumentError as error:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(error),
@@ -189,13 +231,17 @@ async def upload_resume(
 
     
     user_directory = RESUME_STORAGE_DIR / str(current_user.id)
-    user_directory.mkdir(parents=True, exist_ok=True)
-
     safe_filename = f"{uuid.uuid4().hex}{extension}"
     file_path = user_directory / safe_filename
 
+    file_created = False
     try:
-        file_path.write_bytes(file_bytes)
+        user_directory.mkdir(parents=True, exist_ok=True)
+        if user_directory.resolve() != RESUME_STORAGE_DIR.resolve() / str(current_user.id):
+            raise OSError("Invalid upload directory")
+        with file_path.open("xb") as upload:
+            file_created = True
+            upload.write(file_bytes)
 
         resume = ResumeProfile(
             user_id=current_user.id,
@@ -206,14 +252,18 @@ async def upload_resume(
         )
 
         db.add(resume)
-        db.commit()
+        db.flush()
         db.refresh(resume)
+        db.commit()
 
     except Exception as error:
         db.rollback()
 
-        if file_path.exists():
-            file_path.unlink()
+        if file_created:
+            try:
+                file_path.unlink(missing_ok=True)
+            except OSError:
+                logger.warning("Could not remove incomplete resume upload")
 
         logger.exception("Resume upload storage failed")
 
@@ -322,7 +372,7 @@ def delete_resume(
     db.delete(resume)
     db.commit()
 
-    if storage_path:
+    if storage_path and owned_file_path(storage_path, current_user.id):
         try:
             storage_path.unlink(missing_ok=True)
         except OSError:
@@ -352,7 +402,7 @@ def get_resume_file(
 
     file_path = Path(resume.storage_path).resolve()
 
-    if not file_path.is_relative_to(RESUME_STORAGE_DIR.resolve()):
+    if not owned_file_path(file_path, current_user.id):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Invalid resume storage location.",
@@ -395,7 +445,7 @@ def analyze_resume(
         select(ResumeProfile).where(
             ResumeProfile.id == resume_id,
             ResumeProfile.user_id == current_user.id,
-        )
+        ).with_for_update()
     )
 
     if resume is None:
@@ -446,9 +496,9 @@ def analyze_resume(
     except Exception as error:
         db.rollback()
 
-        logger.exception(
-            "AI resume analysis failed for resume ID %s",
-            resume_id,
+        logger.warning(
+            "AI resume analysis failed for resume ID %s (%s)",
+            resume_id, type(error).__name__,
         )
 
         raise HTTPException(

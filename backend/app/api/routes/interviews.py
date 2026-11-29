@@ -1,22 +1,27 @@
 from datetime import datetime, timezone
+import json
 import logging
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.dependencies import CurrentUser
 from app.database.connection import get_db
 from app.models.answer import Answer
 from app.models.interview import Interview
+from app.models.job_description import JobDescription
 from app.models.question import Question
+from app.models.resume import ResumeProfile
 from app.schemas.answer import AnswerResponse, AnswerSubmit
-from app.schemas.interview import InterviewCreate, InterviewResponse
+from app.schemas.interview import InterviewCreate, InterviewResponse, InterviewState, InterviewTurn
 from app.schemas.question import QuestionResponse
 from app.services.interview.service import InterviewService
 from app.services.email import send_interview_summary
-from app.schemas import interview
+from app.services.ai.privacy import redact_contact
+from app.services.resume.analyzer import resume_header
 
 router = APIRouter(prefix="/interviews", tags=["Interviews"])
 DbSession = Annotated[Session, Depends(get_db)]
@@ -24,11 +29,31 @@ interview_service = InterviewService()
 logger = logging.getLogger(__name__)
 
 
-def get_owned_interview(interview_id: int, user_id: int, db: Session) -> Interview:
-    interview = db.scalar(select(Interview).where(Interview.id == interview_id, Interview.user_id == user_id))
+def get_owned_interview(interview_id: int, user_id: int, db: Session, *, lock: bool = False) -> Interview:
+    query = select(Interview).where(Interview.id == interview_id, Interview.user_id == user_id)
+    interview = db.scalar(query.with_for_update() if lock else query)
     if interview is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Interview not found")
     return interview
+
+
+def owned_source(db: Session, model, source_id: int | None, user_id: int):
+    if source_id is None:
+        return None
+    return db.scalar(select(model).where(model.id == source_id, model.user_id == user_id))
+
+
+def document_context(interview: Interview, db: Session) -> str:
+    data = {}
+    resume = owned_source(db, ResumeProfile, interview.resume_id, interview.user_id)
+    if resume:
+        fields = ("technical_skills", "soft_skills", "education", "experience", "internships", "projects", "certifications", "achievements")
+        evidence = json.dumps({field: resume.analysis_json.get(field, []) for field in fields}) if resume.analysis_json else resume_header(resume.extracted_text[:10000])[1]
+        data["resume"] = redact_contact(evidence[:7000])
+    job = owned_source(db, JobDescription, interview.job_description_id, interview.user_id)
+    if job:
+        data["job"] = redact_contact(job.description[:6500])
+    return json.dumps(data, ensure_ascii=False) if data else ""
 
 
 def get_candidate_question_history(interview: Interview, db: Session) -> list[str]:
@@ -194,32 +219,52 @@ def create_interview(
     current_user: CurrentUser,
     db: DbSession,
 ) -> Interview:
-    interview = Interview(
-        user_id=current_user.id,
-        type=payload.type,
-        role=payload.role,
-        subject=payload.subject,
-        difficulty=payload.difficulty,
-        experience_level=payload.experience_level,
-        target_company=payload.target_company,
-        focus_areas=payload.focus_areas,
-        question_count=payload.question_count,
-    )
+    settings = payload.model_dump(exclude={"client_request_id"})
+    request_id = str(payload.client_request_id) if payload.client_request_id else None
 
+    def existing_interview():
+        if not request_id:
+            return None
+        previous = db.scalar(select(Interview).where(
+            Interview.user_id == current_user.id, Interview.client_request_id == request_id,
+        ))
+        if previous and any(getattr(previous, key) != value for key, value in settings.items()):
+            raise HTTPException(status_code=409, detail="This request already created an interview with other settings.")
+        return previous
+
+    existing = existing_interview()
+    if existing:
+        return existing
+    for model, source_id, label in (
+        (ResumeProfile, payload.resume_id, "Resume"),
+        (JobDescription, payload.job_description_id, "Job description"),
+    ):
+        if source_id is not None and owned_source(db, model, source_id, current_user.id) is None:
+            raise HTTPException(status_code=404, detail=f"{label} not found")
+    interview = Interview(user_id=current_user.id, client_request_id=request_id, **settings)
     db.add(interview)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        existing = existing_interview()
+        if existing:
+            return existing
+        raise
     db.refresh(interview)
+
 
     return interview
 
 
 @router.get("", response_model=list[InterviewResponse])
-def list_interviews(current_user: CurrentUser, db: DbSession) -> list[Interview]:
+def list_interviews(current_user: CurrentUser, db: DbSession, limit: Annotated[int, Query(ge=1, le=100)] = 50, offset: Annotated[int, Query(ge=0)] = 0) -> list[Interview]:
     return list(
         db.scalars(
             select(Interview)
             .where(Interview.user_id == current_user.id)
-            .order_by(Interview.created_at.desc())
+            .order_by(Interview.created_at.desc(), Interview.id.desc())
+            .limit(limit).offset(offset)
         )
     )
 
@@ -229,9 +274,28 @@ def get_interview(interview_id: int, current_user: CurrentUser, db: DbSession) -
     return get_owned_interview(interview_id, current_user.id, db)
 
 
+@router.get("/{interview_id}/state", response_model=InterviewState)
+def get_interview_state(interview_id: int, current_user: CurrentUser, db: DbSession) -> InterviewState:
+    interview = get_owned_interview(interview_id, current_user.id, db)
+    rows = db.execute(
+        select(Question, Answer)
+        .outerjoin(Answer, Answer.question_id == Question.id)
+        .where(Question.interview_id == interview.id)
+        .order_by(Question.sequence_number, Answer.id)
+    )
+    turns = {}
+    for question, answer in rows:
+        turns.setdefault(question.id, InterviewTurn(question=question, evaluation=answer))
+    return InterviewState(interview=interview, turns=list(turns.values()))
+
+
 @router.post("/{interview_id}/start", response_model=QuestionResponse)
 def start_interview(interview_id: int, current_user: CurrentUser, db: DbSession) -> Question:
-    interview = get_owned_interview(interview_id, current_user.id, db)
+    interview = get_owned_interview(interview_id, current_user.id, db, lock=True)
+    if interview.status == "in_progress":
+        question = db.scalars(select(Question).where(Question.interview_id == interview.id).order_by(Question.sequence_number.desc())).first()
+        if question:
+            return question
     if interview.status != "created":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Interview has already started")
     previous_questions = get_candidate_question_history(interview, db)
@@ -241,10 +305,11 @@ def start_interview(interview_id: int, current_user: CurrentUser, db: DbSession)
     try:
         generated = interview_service.question(
             interview, sequence=1, previous_questions=previous_questions,
-            history=get_candidate_learning_context(interview, db),difficulty=target_difficulty,
+            history=get_candidate_learning_context(interview, db), difficulty=target_difficulty,
+            document_context=document_context(interview, db),
         )
     except Exception as error:
-        logger.exception("Nova question generation failed")
+        logger.warning("Nova question generation failed (%s)", type(error).__name__)
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="Nova could not generate a question. Please try again.",
@@ -260,14 +325,20 @@ def start_interview(interview_id: int, current_user: CurrentUser, db: DbSession)
 
 @router.post("/{interview_id}/answer", response_model=AnswerResponse)
 def submit_answer(interview_id: int, payload: AnswerSubmit, current_user: CurrentUser, db: DbSession) -> Answer:
-    interview = get_owned_interview(interview_id, current_user.id, db)
-    if interview.status != "in_progress":
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Interview is not in progress")
+    interview = get_owned_interview(interview_id, current_user.id, db, lock=True)
     question = db.scalar(select(Question).where(Question.id == payload.question_id, Question.interview_id == interview.id))
     if question is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Question not found")
-    if db.scalar(select(Answer).where(Answer.question_id == question.id)):
+    existing = db.scalars(select(Answer).where(Answer.question_id == question.id).order_by(Answer.id)).first()
+    if existing and existing.answer_text == payload.answer_text:
+        return existing
+    if existing:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Question has already been answered")
+    if interview.status != "in_progress":
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Interview is not in progress")
+    latest_id = db.scalars(select(Question.id).where(Question.interview_id == interview.id).order_by(Question.sequence_number.desc())).first()
+    if question.id != latest_id:
+        raise HTTPException(status_code=409, detail="Answer the current question")
     try:
         evaluation = interview_service.evaluate(
                      interview=interview,
@@ -276,7 +347,7 @@ def submit_answer(interview_id: int, payload: AnswerSubmit, current_user: Curren
                      difficulty=question.difficulty,
                     )
     except Exception as error:
-        logger.exception("Nova answer evaluation failed")
+        logger.warning("Nova answer evaluation failed (%s)", type(error).__name__)
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="Nova could not evaluate this answer. Please try again.",
@@ -289,11 +360,17 @@ def submit_answer(interview_id: int, payload: AnswerSubmit, current_user: Curren
 
 
 @router.post("/{interview_id}/next-question", response_model=QuestionResponse)
-def next_question(interview_id: int, current_user: CurrentUser, db: DbSession) -> Question:
-    interview = get_owned_interview(interview_id, current_user.id, db)
+def next_question(interview_id: int, current_user: CurrentUser, db: DbSession, after_question_id: int | None = None) -> Question:
+    interview = get_owned_interview(interview_id, current_user.id, db, lock=True)
     if interview.status != "in_progress":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Interview is not in progress")
     questions = list(db.scalars(select(Question).where(Question.interview_id == interview.id).order_by(Question.sequence_number)))
+    if after_question_id is not None:
+        previous = next((index for index, item in enumerate(questions) if item.id == after_question_id), None)
+        if previous is None:
+            raise HTTPException(status_code=404, detail="Question not found")
+        if previous + 1 < len(questions):
+            return questions[previous + 1]
     if not questions or db.scalar(select(Answer).where(Answer.question_id == questions[-1].id)) is None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -322,9 +399,10 @@ def next_question(interview_id: int, current_user: CurrentUser, db: DbSession) -
             interview, sequence=len(questions) + 1, history=history,
             previous_questions=previous_questions, difficulty=target_difficulty,
             follow_up_context=follow_up_context,
+            document_context=document_context(interview, db),
         )
     except Exception as error:
-        logger.exception("Nova question generation failed")
+        logger.warning("Nova question generation failed (%s)", type(error).__name__)
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="Nova could not generate a question. Please try again.",
@@ -338,7 +416,9 @@ def next_question(interview_id: int, current_user: CurrentUser, db: DbSession) -
 
 @router.post("/{interview_id}/complete", response_model=InterviewResponse)
 def complete_interview(interview_id: int, current_user: CurrentUser, db: DbSession) -> Interview:
-    interview = get_owned_interview(interview_id, current_user.id, db)
+    interview = get_owned_interview(interview_id, current_user.id, db, lock=True)
+    if interview.status == "completed":
+        return interview
     if interview.status != "in_progress":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Interview is not in progress")
     scores = list(db.scalars(select(Answer.score).join(Question).where(Question.interview_id == interview.id)))
@@ -361,6 +441,20 @@ def complete_interview(interview_id: int, current_user: CurrentUser, db: DbSessi
             interview.overall_score,
             feedback,
         )
-    except Exception:
-        logger.exception("Interview summary email could not be delivered")
+    except Exception as error:
+        logger.warning("Interview summary email could not be delivered (%s)", type(error).__name__)
+    return interview
+
+
+@router.post("/{interview_id}/cancel", response_model=InterviewResponse)
+def cancel_interview(interview_id: int, current_user: CurrentUser, db: DbSession) -> Interview:
+    interview = get_owned_interview(interview_id, current_user.id, db, lock=True)
+    if interview.status == "cancelled":
+        return interview
+    if interview.status not in ("created", "in_progress"):
+        raise HTTPException(status_code=409, detail="This interview cannot be cancelled.")
+    interview.status = "cancelled"
+    interview.completed_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(interview)
     return interview

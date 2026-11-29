@@ -1,10 +1,14 @@
 from datetime import datetime
 from typing import Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+from app.schemas.answer import AnswerResponse
+from app.schemas.question import QuestionResponse
 
 InterviewType = Literal["technical", "hr", "aptitude", "coding"]
 Difficulty = Literal["beginner", "intermediate", "advanced"]
+InterviewMode = Literal["written", "voice", "video"]
 
 ExperienceLevel = Literal[
     "fresher",
@@ -15,7 +19,11 @@ ExperienceLevel = Literal[
 
 
 class InterviewCreate(BaseModel):
+    client_request_id: UUID | None = None
     type: InterviewType
+    mode: InterviewMode = "written"
+    resume_id: int | None = Field(default=None, gt=0)
+    job_description_id: int | None = Field(default=None, gt=0)
     role: str = Field(min_length=2, max_length=100)
     subject: str = Field(min_length=2, max_length=100)
     difficulty: Difficulty
@@ -46,6 +54,9 @@ class InterviewResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    mode: InterviewMode
+    resume_id: int | None
+    job_description_id: int | None
     type: InterviewType
     role: str
     subject: str
@@ -62,3 +73,13 @@ class InterviewResponse(BaseModel):
     overall_score: int | None
     created_at: datetime
     updated_at: datetime
+
+
+class InterviewTurn(BaseModel):
+    question: QuestionResponse
+    evaluation: AnswerResponse | None = None
+
+
+class InterviewState(BaseModel):
+    interview: InterviewResponse
+    turns: list[InterviewTurn]

@@ -43,6 +43,8 @@ class ResumeAnalysis(BaseModel):
     soft_skills: list[str] = Field(default_factory=list)
     education: list[EducationItem] = Field(default_factory=list)
     experience: list[ExperienceItem] = Field(default_factory=list)
+    internships: list[ExperienceItem] = Field(default_factory=list)
+    achievements: list[str] = Field(default_factory=list)
     projects: list[ProjectItem] = Field(default_factory=list)
     certifications: list[CertificationItem] = Field(default_factory=list)
     strengths: list[str] = Field(default_factory=list)

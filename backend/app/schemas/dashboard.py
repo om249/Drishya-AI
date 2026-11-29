@@ -20,6 +20,7 @@ class InterviewHistoryItem(BaseModel):
 
 
 class DashboardResponse(BaseModel):
+    display_name: str
     overall_readiness: int
     completed_interviews: int
     interview_history: list[InterviewHistoryItem]

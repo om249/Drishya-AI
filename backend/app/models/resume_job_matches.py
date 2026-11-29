@@ -3,6 +3,9 @@ from datetime import datetime
 from sqlalchemy import (
     DateTime,
     ForeignKey,
+    Float,
+    Index,
+    String,
     JSON,
     UniqueConstraint,
     func,
@@ -54,3 +57,14 @@ class ResumeJobMatch(Base):
         server_default=func.now(),
         onupdate=func.now(),
     )
+
+class ResumeMatchSnapshot(Base):
+    __tablename__ = "resume_match_snapshots"
+    __table_args__ = (Index("ix_match_snapshots_user_date", "user_id", "matched_at"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    match_id: Mapped[int] = mapped_column(ForeignKey("resume_job_matches.id", ondelete="CASCADE"), index=True)
+    job_title: Mapped[str] = mapped_column(String(150))
+    score: Mapped[float | None] = mapped_column(Float)
+    matched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

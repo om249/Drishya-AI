@@ -1,4 +1,5 @@
 import smtplib
+import ssl
 from email.message import EmailMessage
 from typing import Iterable
 
@@ -17,6 +18,14 @@ def send_registration_otp(recipient: str, code: str) -> None:
         recipient,
         "Your Drishya verification code",
         f"Your Drishya verification code is {code}. It expires in 10 minutes. Do not share this code.",
+    )
+
+
+def send_password_reset_otp(recipient: str, code: str) -> None:
+    _send(
+        recipient,
+        "Your Drishya password reset code",
+        f"Use {code} to reset your Drishya password. It expires in 10 minutes. Do not share this code.",
     )
 
 
@@ -49,8 +58,8 @@ def _send(recipient: str, subject: str, content: str) -> None:
     message["To"] = recipient
     message.set_content(content)
     try:
-        with smtplib.SMTP(settings.smtp_host, settings.smtp_port) as server:
-            server.starttls()
+        with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=10) as server:
+            server.starttls(context=ssl.create_default_context())
             server.login(settings.smtp_username, settings.smtp_password)
             server.send_message(message)
     except smtplib.SMTPAuthenticationError as error:

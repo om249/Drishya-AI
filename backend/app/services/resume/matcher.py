@@ -6,7 +6,9 @@ from app.schemas.resume_matching import (
     ResumeJobMatchReport,
     SkillMatch,
 )
-from app.services.ai.gemini_provider import GeminiProvider
+from app.services.ai.gemini_provider import get_ai_provider
+from app.services.ai.privacy import redact_contact
+from app.services.resume.analyzer import resume_header
 
 
 class ResumeJobMatcher:
@@ -22,7 +24,7 @@ class ResumeJobMatcher:
     }
 
     def __init__(self):
-        self.ai_provider = GeminiProvider()
+        self.ai_provider = get_ai_provider()
 
     @staticmethod
     def _normalize(value: str) -> str:
@@ -87,7 +89,7 @@ RULES:
 
 JOB DESCRIPTION:
 <job_description>
-{job_description[:25000]}
+{redact_contact(job_description[:16000])}
 </job_description>
 """
 
@@ -163,8 +165,8 @@ JOB DESCRIPTION:
             if not key:
                 continue
 
-            # Prefer the first classification returned.
-            if key not in ai_lookup:
+            # Resolve conflicting classifications conservatively.
+            if key not in ai_lookup or self.STATUS_POINTS[item.status] < self.STATUS_POINTS[ai_lookup[key].status]:
                 ai_lookup[key] = item
 
         normalized_results = []
@@ -201,7 +203,7 @@ JOB DESCRIPTION:
                     SkillMatch(
                         skill=skill,
                         category=category,
-                        status=ai_item.status,
+                        status=ai_item.status if ai_item.evidence.strip() else "missing",
                         evidence=ai_item.evidence,
                     )
                 )
@@ -254,44 +256,20 @@ JOB DESCRIPTION:
 
     def _calculate_overall_score(
         self,
-        skill_score: float,
-        experience_score: float,
-        education_score: float,
-        has_skills: bool,
-        has_experience_requirement: bool,
-        has_education_requirement: bool,
-    ) -> float:
-
-        weighted_score = 0.0
-        total_weight = 0.0
-
-        dimensions = [
-            (
-                skill_score,
-                self.SKILL_WEIGHT,
-                has_skills,
-            ),
-            (
-                experience_score,
-                self.EXPERIENCE_WEIGHT,
-                has_experience_requirement,
-            ),
-            (
-                education_score,
-                self.EDUCATION_WEIGHT,
-                has_education_requirement,
-            ),
+        skill_score: float | None,
+        experience_score: float | None,
+        education_score: float | None,
+    ) -> float | None:
+        applicable = [
+            (score, weight) for score, weight in (
+                (skill_score, self.SKILL_WEIGHT),
+                (experience_score, self.EXPERIENCE_WEIGHT),
+                (education_score, self.EDUCATION_WEIGHT),
+            ) if score is not None
         ]
-
-        for score, weight, available in dimensions:
-            if available:
-                weighted_score += score * weight
-                total_weight += weight
-
-        if total_weight == 0:
-            return 0.0
-
-        return round(weighted_score / total_weight, 2)
+        if not applicable:
+            return None
+        return round(sum(score * weight for score, weight in applicable) / sum(weight for _, weight in applicable), 2)
 
     def evaluate_match(
         self,
@@ -306,11 +284,11 @@ You are an evidence-based resume and job matching specialist.
 Compare the candidate's resume with the extracted job requirements.
 
 RESUME ANALYSIS:
-{resume.model_dump_json(indent=2)}
+{redact_contact(resume.model_dump_json(exclude={"contact"})[:12000])}
 
 ORIGINAL RESUME TEXT:
 <resume>
-{resume_text[:18000]}
+{redact_contact(resume_header(resume_text[:10000])[1])}
 </resume>
 
 JOB REQUIREMENTS:
@@ -399,60 +377,26 @@ OTHER RULES:
             if item.status == "missing"
         ]
 
-        # Calculate skill score.
-        has_skills = bool(all_skills)
-
-        skill_score = self._calculate_skill_score(
-            all_skills
-        )
-
-        # Calculate experience score only when a minimum
-        # experience requirement is explicitly specified.
-        has_experience_requirement = (
-            requirements.required_experience_years is not None
-        )
-
-        if has_experience_requirement:
-            experience_score = self._status_score(
-                report.experience_status
-            )
+        report.skill_score = self._calculate_skill_score(all_skills) if all_skills else None
+        if (requirements.required_experience_years or 0) > 0:
+            report.experience_status = report.experience_status if report.experience_status and (report.experience_evidence or report.experience_analysis) else "missing"
+            report.experience_score = self._status_score(report.experience_status)
         else:
-            experience_score = 0.0
             report.experience_status = None
-            report.experience_evidence = (
-                "No minimum experience requirement was specified."
-            )
+            report.experience_score = None
+            report.experience_evidence = "No minimum experience requirement was specified."
+            report.experience_analysis = report.experience_evidence
 
-        # Calculate education score only when the job specifies
-        # an education or qualification requirement.
-        has_education_requirement = bool(
-            requirements.education_requirements
-        )
-
-        if has_education_requirement:
-            education_score = self._status_score(
-                report.education_status
-            )
+        if requirements.education_requirements:
+            report.education_status = report.education_status if report.education_status and (report.education_evidence or report.education_analysis) else "missing"
+            report.education_score = self._status_score(report.education_status)
         else:
-            education_score = 0.0
             report.education_status = None
-            report.education_evidence = (
-                "No specific education requirement was specified."
-            )
+            report.education_score = None
+            report.education_evidence = "No specific education requirement was specified."
+            report.education_analysis = report.education_evidence
 
-        # Calculate the final score using only applicable dimensions.
-        overall_score = self._calculate_overall_score(
-            skill_score=skill_score,
-            experience_score=experience_score,
-            education_score=education_score,
-            has_skills=has_skills,
-            has_experience_requirement=has_experience_requirement,
-            has_education_requirement=has_education_requirement,
+        report.match_score = self._calculate_overall_score(
+            report.skill_score, report.experience_score, report.education_score
         )
-
-        report.skill_score = round(skill_score, 2)
-        report.experience_score = round(experience_score, 2)
-        report.education_score = round(education_score, 2)
-        report.match_score = round(overall_score, 2)
-
         return report

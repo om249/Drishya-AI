@@ -1,11 +1,12 @@
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from typing import Annotated
 
 
 class AnswerSubmit(BaseModel):
-    question_id: int
-    answer_text: str = Field(min_length=1, max_length=10000)
+    question_id: int = Field(gt=0)
+    answer_text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=10000)]
 
 
 class AnswerResponse(BaseModel):

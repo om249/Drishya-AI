@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, func, text
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base
@@ -8,6 +8,11 @@ from app.database.base import Base
 
 class Interview(Base):
     __tablename__ = "interviews"
+    __table_args__ = (
+        UniqueConstraint("user_id", "client_request_id", name="uq_interview_user_request"),
+        Index("ix_interviews_user_status_completed", "user_id", "status", "completed_at"),
+    )
+
 
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(
@@ -20,6 +25,10 @@ class Interview(Base):
     role: Mapped[str] = mapped_column(String(100), nullable=False)
     subject: Mapped[str] = mapped_column(String(100), nullable=False)
     difficulty: Mapped[str] = mapped_column(String(30), nullable=False)
+    client_request_id: Mapped[str | None] = mapped_column(String(36))
+    mode: Mapped[str] = mapped_column(String(10), server_default="written", default="written")
+    resume_id: Mapped[int | None] = mapped_column(ForeignKey("resume_profiles.id", ondelete="SET NULL"), index=True)
+    job_description_id: Mapped[int | None] = mapped_column(ForeignKey("job_descriptions.id", ondelete="SET NULL"), index=True)
 
     # Batch 4: personalized session settings
     experience_level: Mapped[str] = mapped_column(
