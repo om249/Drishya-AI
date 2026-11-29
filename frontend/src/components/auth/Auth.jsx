@@ -1,26 +1,65 @@
-
-import { useState } from 'react'
-import {
-  ArrowRight,
-  CheckCircle2,
-  Sparkles,
-} from 'lucide-react'
-
+import { useEffect, useRef, useState } from 'react'
+import { ArrowLeft, CheckCircle2 } from 'lucide-react'
 import { api } from '../../services/api'
-import {
-  BrandMark,
-  ErrorMessage,
-} from '../common/Feedback'
-import {
-  Field,
-  PasswordField,
-} from '../common/FormFields'
+import { ErrorMessage } from '../common/Feedback'
+import { BrandGlyph, NovaMark } from '../common/Brand'
+import { Field, PasswordField } from '../common/FormFields'
+import { PublicHeader } from '../Landing'
 
-export default function Auth({ done }) {
-  const [register, setRegister] = useState(false)
+function AuthLayout({ theme, setTheme, onHome, children }) {
+  return <div className="public-page auth-shell">
+    <PublicHeader theme={theme} setTheme={setTheme} onHome={onHome} />
+    <main className="public-shell auth-layout">
+      <aside className="auth-intro">
+        <div className="visual-grid" aria-hidden="true" />
+        <NovaMark size="large" />
+        <div className="auth-intro-copy">
+          <strong>Make practice a habit.</strong>
+          <p>Pick a role, work through realistic interview questions, and use your feedback to decide what to practice next.</p>
+        </div>
+      </aside>
+      <div className="auth-form-area">
+        <button type="button" className="back-link" onClick={onHome}><ArrowLeft size={16} aria-hidden="true" /> Back to Drishya</button>
+        {children}
+      </div>
+    </main>
+  </div>
+}
+
+export default function Auth({ done, initialRegister, theme, setTheme, onHome }) {
+  const [register, setRegister] = useState(initialRegister)
   const [email, setEmail] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [reset, setReset] = useState(null)
+  const [notice, setNotice] = useState('')
+
+  async function resetPassword(event) {
+    event.preventDefault()
+    const form = new FormData(event.currentTarget)
+    setBusy(true)
+    setError('')
+    try {
+      if (!reset) {
+        const address = form.get('email')
+        const result = await api('/auth/password-reset', { method: 'POST', body: JSON.stringify({ email: address }) })
+        setNotice(result.message)
+        setReset(address)
+      } else {
+        const result = await api('/auth/password-reset/confirm', {
+          method: 'POST',
+          body: JSON.stringify({ email: reset, code: form.get('code'), password: form.get('password') }),
+        })
+        setNotice(result.message)
+        setReset(null)
+        setRegister(false)
+      }
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
 
   async function submit(e) {
     e.preventDefault()
@@ -97,181 +136,68 @@ export default function Auth({ done }) {
   }
 
   async function resendVerification() {
+    setBusy(true)
     setError('')
 
     try {
-      await api('/auth/resend-verification', {
+      const response = await api('/auth/resend-verification', {
         method: 'POST',
         body: JSON.stringify({ email }),
       })
+      setNotice(response.message)
     } catch (error) {
       setError(error.message)
+    } finally {
+      setBusy(false)
     }
   }
 
-  if (email) {
-    return (
-      <main className="auth-page">
-        <div className="auth-glow auth-glow-one" />
-        <div className="auth-glow auth-glow-two" />
+  const layout = { theme, setTheme, onHome }
+  const resetting = register === 'reset'
+  const title = email ? 'Verify your email' : resetting ? 'Reset your password' : register ? 'Create your account' : 'Sign in to Drishya'
+  const description = email ? <>Enter the six-digit code sent to <strong>{email}</strong>.</>
+    : resetting ? (reset ? <>Enter the code sent to <strong>{reset}</strong>.</> : 'Enter the email associated with your account.')
+      : register ? 'Create a free account to start practicing with Nova.' : 'Continue your interview and career preparation.'
 
-        <form onSubmit={verify} className="auth-card">
-          <BrandMark />
+  const formRef = useRef(null)
+  useEffect(() => {
+    formRef.current?.querySelector('input')?.focus()
+  }, [title, reset])
 
-          <div className="auth-heading">
-            <span className="eyebrow">Almost there</span>
-            <h1>Verify your email</h1>
-            <p>
-              Enter the six-digit code sent to{' '}
-              <strong>{email}</strong>.
-            </p>
-          </div>
-
-          <Field
-            label="Verification code"
-            name="code"
-            required
-            inputMode="numeric"
-            pattern="[0-9]{6}"
-            placeholder="123456"
-            autoComplete="one-time-code"
-          />
-
-          <div className="mt-4">
-            <PasswordField />
-          </div>
-
-          {error && <ErrorMessage message={error} />}
-
-          <button disabled={busy} className="primary-btn full-btn">
-            {busy ? 'Verifying…' : 'Verify account'}
-            {!busy && <ArrowRight size={18} />}
-          </button>
-
-          <button
-            type="button"
-            onClick={resendVerification}
-            className="text-btn"
-          >
-            Resend verification code
-          </button>
-        </form>
-      </main>
-    )
+  function switchMode(next) {
+    setRegister(next)
+    setReset(null)
+    setNotice('')
+    setError('')
   }
 
-  return (
-    <main className="auth-page">
-      <div className="auth-glow auth-glow-one" />
-      <div className="auth-glow auth-glow-two" />
-
-      <div className="auth-layout">
-        <section className="auth-hero">
-          <div className="hero-badge">
-            <Sparkles size={15} />
-            AI-powered placement preparation
-          </div>
-
-          <h1>
-            Prepare smarter.
-            <br />
-            <span>Interview better.</span>
-          </h1>
-
-          <p>
-            Drishya turns every mock interview into a personalized
-            learning experience with Nova, your AI placement coach.
-          </p>
-
-          <div className="hero-points">
-            <div>
-              <CheckCircle2 size={18} />
-              Personalized interviews
-            </div>
-
-            <div>
-              <CheckCircle2 size={18} />
-              AI-powered feedback
-            </div>
-
-            <div>
-              <CheckCircle2 size={18} />
-              Track your progress
-            </div>
-          </div>
-        </section>
-
-        <form onSubmit={submit} className="auth-card">
-          <BrandMark />
-
-          <div className="auth-heading">
-            <span className="eyebrow">
-              {register ? 'Join Drishya' : 'Welcome back'}
-            </span>
-
-            <h1>{register ? 'Create your account' : 'Sign in'}</h1>
-
-            <p>
-              {register
-                ? 'Start your journey toward interview readiness.'
-                : 'Continue your preparation with Nova.'}
-            </p>
-          </div>
-
-          {register && (
-            <div className="mb-4">
-              <Field
-                label="Full name"
-                name="name"
-                required
-                minLength="2"
-                placeholder="Your name"
-                autoComplete="name"
-              />
-            </div>
-          )}
-
-          <div className="mb-4">
-            <Field
-              label="Email"
-              name="email"
-              required
-              type="email"
-              placeholder="you@example.com"
-              autoComplete="email"
-            />
-          </div>
-
-          <div className="mb-4">
-            <PasswordField />
-          </div>
-
-          {error && <ErrorMessage message={error} />}
-
-          <button disabled={busy} className="primary-btn full-btn">
-            {busy
-              ? 'Please wait…'
-              : register
-                ? 'Create account'
-                : 'Sign in'}
-
-            {!busy && <ArrowRight size={18} />}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setRegister((current) => !current)
-              setError('')
-            }}
-            className="text-btn"
-          >
-            {register
-              ? 'Already have an account? Sign in'
-              : 'New here? Create an account'}
-          </button>
-        </form>
-      </div>
-    </main>
-  )
+  return <AuthLayout {...layout}>
+    <form ref={formRef} className="auth-card" key={title + Boolean(reset)} onSubmit={email ? verify : resetting ? resetPassword : submit} aria-labelledby="auth-title" aria-busy={busy}>
+      <BrandGlyph />
+      <header className="auth-heading"><h1 id="auth-title">{title}</h1><p>{description}</p></header>
+      {email ? <>
+        <Field label="Verification code" name="code" required inputMode="numeric" pattern="[0-9]{6}" maxLength={6} autoComplete="one-time-code" />
+        <PasswordField />
+      </> : resetting ? (reset ? <>
+        <Field label="Reset code" name="code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} required />
+        <PasswordField newPassword />
+      </> : <Field label="Email" name="email" type="email" autoComplete="email" required />) : <>
+        {register && <Field label="Full name" name="name" required minLength={2} maxLength={100} autoComplete="name" />}
+        <Field label="Email" name="email" required type="email" placeholder="you@example.com" autoComplete="email" />
+        <PasswordField newPassword={register === true} />
+        {!register && <button type="button" className="text-btn auth-forgot" disabled={busy} onClick={() => switchMode('reset')}>Forgot your password?</button>}
+      </>}
+      {notice && <p role="status" className="status-message success"><CheckCircle2 size={16} aria-hidden="true" />{notice}</p>}
+      {error && <ErrorMessage message={error} />}
+      <button className="primary-btn full-btn" disabled={busy}>
+        {busy && <span className="spinner" aria-hidden="true" />}
+        {busy ? 'Please wait…' : email ? 'Verify account' : resetting ? (reset ? 'Update password' : 'Request a reset code') : register ? 'Create account' : 'Sign in'}
+      </button>
+      {email ? <button type="button" onClick={resendVerification} className="text-btn" disabled={busy}>Resend verification code</button>
+        : resetting ? <button type="button" className="text-btn" disabled={busy} onClick={() => switchMode(false)}>Back to sign in</button>
+          : <p className="auth-switch">{register ? 'Already have an account?' : 'New to Drishya?'}{' '}
+            <button type="button" className="text-btn" disabled={busy} onClick={() => switchMode(!register)}>{register ? 'Sign in' : 'Create an account'}</button>
+          </p>}
+    </form>
+  </AuthLayout>
 }

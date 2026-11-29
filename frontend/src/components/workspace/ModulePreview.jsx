@@ -1,61 +1,29 @@
+import { AudioLines, Camera, MessageSquare } from 'lucide-react'
+import { NovaMark } from '../common/Brand'
 
-import {
-  ArrowRight,
-  CheckCircle2,
-  Sparkles,
-} from 'lucide-react'
+const modes = [
+  { Icon: MessageSquare, label: 'Written', text: 'Read the question and write your answer at your own pace.' },
+  { Icon: AudioLines, label: 'Voice', text: 'Hear the question and practice answering aloud. Review the transcript before submission.' },
+  { Icon: Camera, label: 'Video', text: 'Practice with a live camera preview alongside Nova.' },
+]
 
-function ModulePreview({ module, onAction }) {
-  return (
-    <div className="module-preview page-content">
-      <div className="module-preview-top">
-        <span className="section-kicker">
-          {module.eyebrow}
-        </span>
-
-        <span className="module-status">
-          <Sparkles size={13} />
-          In development
-        </span>
+export default function ModulePreview({ onAction }) {
+  return <div className="page-content practice-page">
+    <header className="practice-heading"><h1>Meet Nova</h1><p>Practice for a role with an AI interviewer that adapts to your answers.</p></header>
+    <section className="dashboard-nova">
+      <div className="dashboard-nova-copy">
+        <p className="eyebrow">Nova AI interviewer</p>
+        <h2>Practice an interview your way</h2>
+        <p>Bring a resume or job description for tailored questions, or choose your own topics and difficulty.</p>
+        <div><button type="button" className="primary-btn" onClick={onAction}>Set up an interview</button></div>
       </div>
-
-      <div className="module-preview-content">
-        <div className="module-preview-icon">
-          <Sparkles size={30} />
-        </div>
-
-        <h1>{module.title}</h1>
-        <p>{module.description}</p>
-
-        <div className="module-feature-list">
-          {module.features.map((feature) => (
-            <div key={feature} className="module-feature">
-              <CheckCircle2 size={18} />
-              <span>{feature}</span>
-            </div>
-          ))}
-        </div>
-
-        {module.action && (
-          <button
-            className="primary-btn"
-            onClick={onAction}
-          >
-            {module.action}
-            <ArrowRight size={18} />
-          </button>
-        )}
+      <div className="dashboard-nova-art" aria-hidden="true"><div className="visual-grid" /><NovaMark size="large" /></div>
+    </section>
+    <section className="practice-panel practice-stack">
+      <h2>Interview modes</h2>
+      <div className="capabilities">
+        {modes.map(({ Icon, label, text }) => <article key={label}><Icon size={21} aria-hidden="true" /><h3>{label}</h3><p>{text}</p></article>)}
       </div>
-
-      <div className="module-preview-footer">
-        <Sparkles size={16} />
-        <span>
-          We're building this experience as part of the Drishya
-          platform roadmap.
-        </span>
-      </div>
-    </div>
-  )
+    </section>
+  </div>
 }
-
-export default ModulePreview

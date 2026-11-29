@@ -1,20 +1,41 @@
 
 import { useEffect, useState } from 'react'
+import { api } from '../services/api'
 
-function useWorkspace(setSigned) {
+function useWorkspace(signed, setSigned) {
   const [page, setPage] = useState('dashboard')
-  const [session, setSession] = useState(null)
+  const [session, updateSession] = useState(null)
   const [result, setResult] = useState(null)
   const [sidebarOpen, setSidebarOpen] = useState(false)
 
-  const [theme, setTheme] = useState(
-    () => localStorage.getItem('drishya_theme') || 'light'
-  )
-
   useEffect(() => {
-    document.documentElement.dataset.theme = theme
-    localStorage.setItem('drishya_theme', theme)
-  }, [theme])
+    if (!signed) return
+    const id = sessionStorage.getItem('drishya_active_interview')
+    if (!id) return
+    const controller = new AbortController()
+    api('/interviews/' + id + '/state', { signal: controller.signal }).then((state) => {
+      if (controller.signal.aborted) return
+      const turn = state.turns.at(-1)
+      if (state.interview.status === 'in_progress' && turn) {
+        updateSession({ interview: state.interview, ...turn, turns: state.turns })
+        setPage('interview')
+      } else if (state.interview.status === 'completed') {
+        setResult({ ...state.interview, turns: state.turns })
+        setPage('results')
+      } else {
+        sessionStorage.removeItem('drishya_active_interview')
+      }
+    }).catch(() => {
+      // The account-scoped list in interview setup remains available on retry.
+    })
+    return () => controller.abort()
+  }, [signed])
+
+  function setSession(value) {
+    updateSession(value)
+    if (value) sessionStorage.setItem('drishya_active_interview', value.interview.id)
+    else sessionStorage.removeItem('drishya_active_interview')
+  }
 
   function navigate(destination) {
     setPage(destination)
@@ -29,7 +50,26 @@ function useWorkspace(setSigned) {
     }
   }
 
-  function logout() {
+  useEffect(() => {
+    function expire() {
+      localStorage.removeItem('drishya_token')
+      sessionStorage.removeItem('drishya_active_interview')
+      updateSession(null)
+      setResult(null)
+      setSidebarOpen(false)
+      setPage('dashboard')
+      setSigned(false)
+    }
+    window.addEventListener('drishya:session-expired', expire)
+    return () => window.removeEventListener('drishya:session-expired', expire)
+  }, [setSigned])
+
+  async function logout() {
+    try {
+      await api('/auth/logout', { method: 'POST', signal: AbortSignal.timeout(3500) })
+    } catch {
+      // Local sign-out is still available during a network outage.
+    }
     localStorage.removeItem('drishya_token')
     setSigned(false)
     setPage('dashboard')
@@ -47,8 +87,6 @@ function useWorkspace(setSigned) {
     setResult,
     sidebarOpen,
     setSidebarOpen,
-    theme,
-    setTheme,
     navigate,
     logout,
   }

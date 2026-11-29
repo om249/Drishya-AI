@@ -1,6 +1,8 @@
-const API_BASE_URL = (
-  import.meta.env.VITE_API_URL || 'http://localhost:8000/api'
-).replace(/\/+$/, '')
+const configuredApiUrl = (import.meta.env.VITE_API_URL || '').trim().replace(/\/+$/, '')
+// Older local setups pointed the browser directly at FastAPI on port 8000.
+const isLegacyLocalUrl = /^http:\/\/(localhost|127\.0\.0\.1):8000\/api$/i.test(configuredApiUrl)
+const API_BASE_URL = isLegacyLocalUrl ? '/api' : configuredApiUrl || '/api'
+const API_UNAVAILABLE = 'Could not reach the Drishya API. Check that the backend is running and try again.'
 
 function getErrorMessage(body, fallback = 'Request failed') {
   const detail = body?.detail
@@ -51,16 +53,14 @@ export async function api(path, options = {}) {
     }
   }
 
-  const requestURL = `${API_BASE_URL}${path}`
-
-  console.log('Drishya API request:', requestURL)
-
-  const response = await fetch(requestURL, {
-    ...options,
-    headers,
-  })
-
-  const responseText = await response.text()
+  let response, responseText
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, { ...options, headers })
+    responseText = await response.text()
+  } catch (error) {
+    if (options.signal?.aborted) throw error
+    throw new Error(API_UNAVAILABLE, { cause: error })
+  }
 
   let body = null
 
@@ -68,13 +68,16 @@ export async function api(path, options = {}) {
     try {
       body = JSON.parse(responseText)
     } catch {
-      body = { detail: responseText }
+      if (response.ok) throw new Error('The Drishya API returned an unexpected response. Check the API URL and try again.')
     }
   }
 
+  if (response.status === 401 && token && (!path.startsWith('/auth/') || path === '/auth/logout')) {
+    window.dispatchEvent(new Event('drishya:session-expired'))
+  }
   if (!response.ok) {
     throw new Error(
-      getErrorMessage(body, `Request failed (${response.status})`)
+      getErrorMessage(body, response.status >= 500 && !body ? API_UNAVAILABLE : `Request failed (${response.status})`)
     )
   }
 

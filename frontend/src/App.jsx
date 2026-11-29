@@ -1,101 +1,56 @@
-// we have to take break for few days cause of Term-end exam
-import { useEffect, useState } from 'react'
-import { api } from './services/api'
-import Auth from './components/auth/Auth'
-import {
-  ErrorMessage,
-  LoadingState,
-} from './components/common/Feedback'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import Landing from './components/Landing'
+import { LoadingState } from './components/common/Feedback'
 import { navigation } from './data/navigation'
 import WorkspaceSidebar from './components/workspace/WorkspaceSidebar'
 import WorkspaceHeader from './components/workspace/WorkspaceHeader'
 import WorkspaceContent from './components/workspace/WorkspaceContent'
+import useTheme from './hooks/useTheme'
 import useWorkspace from './hooks/useWorkspace'
-import {
-  ArrowRight,
-  BrainCircuit,
-  CheckCircle2,
-  ChevronRight,
-  CircleHelp,
-  Clock3,
-  Code2,
-  Eye,
-  EyeOff,
-  LayoutDashboard,
-  LogOut,
-  MessageSquare,
-  Play,
-  RotateCcw,
-  Sparkles,
-  Target,
-  Trophy,
-  UserRound,
-  Zap,
-  Moon,
-  Sun,
-  BriefcaseBusiness,
-  FileSearch,
-  BookOpen,
-  ChartNoAxesCombined,
-  Settings,
-  Users,
-  GraduationCap,
-  Menu,
-  X,
-  LockKeyhole,
-} from 'lucide-react'
+
+const Auth = lazy(() => import('./components/auth/Auth'))
+const pageLabels = { settings: 'Account settings', interview: 'Interview room', results: 'Interview results' }
+
 export default function App() {
-  const [signed, setSigned] = useState(
-    !!localStorage.getItem('drishya_token')
-  )
+  const [signed, setSigned] = useState(() => Boolean(localStorage.getItem('drishya_token')))
+  const [authView, setAuthView] = useState(null)
+  const [collapsed, setCollapsed] = useState(() => localStorage.getItem('drishya_sidebar') === 'collapsed')
+  const { theme, setTheme } = useTheme()
   const {
-    page,
-    setPage,
-    session,
-    setSession,
-    result,
-    setResult,
-    sidebarOpen,
-    setSidebarOpen,
-    theme,
-    setTheme,
-    navigate,
-    logout,
-  } = useWorkspace(setSigned)
+    page, setPage, session, setSession, result, setResult, sidebarOpen, setSidebarOpen, navigate, logout,
+  } = useWorkspace(signed, setSigned)
+  const closeSidebar = useCallback(() => setSidebarOpen(false), [setSidebarOpen])
+  const previousPage = useRef(null)
+
+  useEffect(() => {
+    const screen = signed ? page : authView
+    if (previousPage.current !== screen) {
+      window.scrollTo(0, 0)
+      if (signed && previousPage.current !== null) document.getElementById('workspace-content')?.focus({ preventScroll: true })
+      previousPage.current = screen
+    }
+  }, [signed, page, authView])
+
   if (!signed) {
-    return <Auth done={() => setSigned(true)} />
+    if (!authView) return <Landing theme={theme} setTheme={setTheme} onSignIn={() => setAuthView('login')} onRegister={() => setAuthView('register')} />
+    return <Suspense fallback={<LoadingState />}><Auth key={authView} initialRegister={authView === 'register'} theme={theme} setTheme={setTheme}
+      onHome={() => setAuthView(null)} done={() => { setSigned(true); setAuthView(null) }} /></Suspense>
   }
-  const activeLabel =
-    navigation
-      .flatMap((group) => group.items)
-      .find((item) => item.id === page)?.label || 'Drishya'
-  return (
-    <div className="app-shell workspace-shell">
-      <WorkspaceSidebar
-        navigation={navigation}
-        page={page}
-        sidebarOpen={sidebarOpen}
-        navigate={navigate}
-        logout={logout}
-        setSidebarOpen={setSidebarOpen}
-      />
-      <div className="workspace-main">
-        <WorkspaceHeader
-          activeLabel={activeLabel}
-          theme={theme}
-          setTheme={setTheme}
-          setSidebarOpen={setSidebarOpen}
-        />
-        <WorkspaceContent
-          page={page}
-          navigate={navigate}
-          session={session}
-          setSession={setSession}
-          result={result}
-          setResult={setResult}
-          setPage={setPage}
-        />
-      </div>
+
+  const activeLabel = pageLabels[page] || navigation.flatMap((group) => group.items).find((item) => item.id === page)?.label
+  function toggleSidebar() {
+    setCollapsed(!collapsed)
+    localStorage.setItem('drishya_sidebar', collapsed ? 'expanded' : 'collapsed')
+  }
+
+  return <div className="workspace-shell" data-collapsed={collapsed}>
+    <a className="skip-link" href="#workspace-content">Skip to content</a>
+    <WorkspaceSidebar navigation={navigation} page={page} sidebarOpen={sidebarOpen} navigate={navigate} logout={logout} close={closeSidebar} />
+    <div className="workspace-main">
+      <WorkspaceHeader activeLabel={activeLabel} navigation={navigation} theme={theme} setTheme={setTheme} onNavigate={navigate}
+        onLogout={logout} openSidebar={() => setSidebarOpen(true)} collapsed={collapsed} toggleSidebar={toggleSidebar} />
+      <WorkspaceContent page={page} navigate={navigate} session={session} setSession={setSession} result={result} setResult={setResult}
+        setPage={setPage} theme={theme} setTheme={setTheme} logout={logout} />
     </div>
-  )
+  </div>
 }

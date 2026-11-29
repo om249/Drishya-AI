@@ -1,7 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import InterviewMedia from './InterviewMedia'
 import {
-  ArrowRight,
-  BrainCircuit,
   CheckCircle2,
   Clock3,
   MessageSquare,
@@ -10,11 +9,25 @@ import {
 
 import { api } from '../../services/api'
 import { ErrorMessage } from '../common/Feedback'
+import { NovaMark } from '../common/Brand'
 
-export default function InterviewRoom({ session, onComplete }) {
+export default function InterviewRoom({ session, onComplete, onCancel }) {
   const [question, setQuestion] = useState(session.question)
   const [answer, setAnswer] = useState('')
-  const [evaluation, setEvaluation] = useState(null)
+  const [evaluation, setEvaluation] = useState(session.evaluation || null)
+  const [turns, setTurns] = useState(session.turns || [])
+  const endDialog = useRef(null)
+  const [now, setNow] = useState(Date.now)
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [])
+
+  const hasAnswers = turns.some((item) => item.evaluation)
+  const startedAt = Date.parse(session.interview.started_at)
+  const elapsed = Math.max(0, Math.floor((now - (Number.isFinite(startedAt) ? startedAt : now)) / 1000))
+  const timerLabel = Math.floor(elapsed / 60) + ':' + String(elapsed % 60).padStart(2, '0')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -47,6 +60,7 @@ export default function InterviewRoom({ session, onComplete }) {
       )
 
       setEvaluation(result)
+      setTurns((items) => [...items.filter((item) => item.question.id !== question.id), { question, evaluation: result }])
     } catch (error) {
       setError(error.message)
     } finally {
@@ -60,7 +74,7 @@ export default function InterviewRoom({ session, onComplete }) {
 
     try {
       const next = await api(
-        `/interviews/${session.interview.id}/next-question`,
+        `/interviews/${session.interview.id}/next-question?after_question_id=${question.id}`,
         { method: 'POST' }
       )
 
@@ -74,17 +88,19 @@ export default function InterviewRoom({ session, onComplete }) {
     }
   }
 
-  async function completeInterview() {
+  async function finishInterview() {
     setBusy(true)
     setError('')
 
     try {
+      const endpoint = hasAnswers ? 'complete' : 'cancel'
       const result = await api(
-        `/interviews/${session.interview.id}/complete`,
+        '/interviews/' + session.interview.id + '/' + endpoint,
         { method: 'POST' }
       )
 
-      onComplete(result)
+      if (hasAnswers) onComplete({ ...result, turns })
+      else onCancel()
     } catch (error) {
       setError(error.message)
     } finally {
@@ -93,7 +109,7 @@ export default function InterviewRoom({ session, onComplete }) {
   }
 
   return (
-    <div className="page-content interview-page">
+    <div className="page-content interview-page" data-mode={session.interview.mode || "written"}>
       <div className="interview-topbar">
         <div>
           <span className="section-kicker">Live interview</span>
@@ -108,7 +124,7 @@ export default function InterviewRoom({ session, onComplete }) {
 
           <span>
             <Clock3 size={16} />
-            {session.interview.difficulty}
+            <time aria-label="Elapsed interview time">{timerLabel}</time>
           </span>
         </div>
       </div>
@@ -116,9 +132,7 @@ export default function InterviewRoom({ session, onComplete }) {
       <div className="interview-layout">
         <aside className="interview-sidebar">
           <div className="nova-profile">
-            <div className="nova-mini-orb">
-              <BrainCircuit size={28} />
-            </div>
+<NovaMark />
 
             <div>
               <strong>Nova</strong>
@@ -139,20 +153,35 @@ export default function InterviewRoom({ session, onComplete }) {
 
             <div>
               <span>Mode</span>
-              <strong>{session.interview.type}</strong>
+              <strong>{session.interview.mode || 'written'}</strong>
             </div>
           </div>
 
-          <div className="interview-tip">
-            <Sparkles size={18} />
-            <p>
-              Take your time. Nova evaluates your reasoning, not just
-              the final answer.
-            </p>
-          </div>
+          {turns.some((item) => item.question.id !== question.id && item.evaluation) && (
+            <details className="interview-tip">
+              <summary>Previous questions</summary>
+              {turns.filter((item) => item.question.id !== question.id && item.evaluation).map((item) => (
+                <p key={item.question.id}><strong>{item.question.sequence_number}. {item.question.question_text}</strong><br />{item.evaluation.feedback}</p>
+              ))}
+            </details>
+          )}
+
+            {session.interview.mode === 'video' && (
+              <InterviewMedia
+                mode={session.interview.mode}
+                busy={busy}
+                question={question.question_text}
+                onTranscript={(text) => setAnswer((value) => (value ? value + ' ' + text.trim() : text.trim()).slice(0, 10000))}
+                canAnswer={!evaluation && !busy}
+              />
+            )}
+
+          {(!session.interview.mode || session.interview.mode === 'written') && <p className="nova-status" data-active={busy} role="status">
+            <i />{busy ? 'Nova is working on your response' : evaluation ? 'Feedback ready' : 'Ready for your answer'}
+          </p>}
         </aside>
 
-        <main className="question-area">
+        <section className="question-area" aria-label="Interview question">
           <div className="question-card">
             <div className="question-progress">
               <div className="question-progress-info">
@@ -162,12 +191,7 @@ export default function InterviewRoom({ session, onComplete }) {
                 </strong>
               </div>
 
-              <div className="question-progress-track">
-                <div
-                  className="question-progress-fill"
-                  style={{ width: `${progress}%` }}
-                />
-              </div>
+              <progress value={progress} max="100" aria-label="Interview progress" />
             </div>
             <div className="question-label">
               <span>
@@ -178,12 +202,24 @@ export default function InterviewRoom({ session, onComplete }) {
 
             <h2>{question.question_text}</h2>
 
+            {session.interview.mode === 'voice' && (
+              <InterviewMedia
+                mode={session.interview.mode}
+                busy={busy}
+                question={question.question_text}
+                onTranscript={(text) => setAnswer((value) => (value ? value + ' ' + text.trim() : text.trim()).slice(0, 10000))}
+                canAnswer={!evaluation && !busy}
+              />
+            )}
+
             {!evaluation ? (
               <form onSubmit={submitAnswer}>
                 <textarea
                   value={answer}
                   onChange={(e) => setAnswer(e.target.value)}
-                  placeholder="Type your answer here..."
+                  aria-label="Interview answer"
+                  maxLength={10000}
+                  placeholder="Type or edit your answer"
                   className="answer-box"
                   rows={10}
                   disabled={busy}
@@ -204,7 +240,6 @@ export default function InterviewRoom({ session, onComplete }) {
                     ) : (
                       <>
                         Submit answer
-                        <ArrowRight size={18} />
                       </>
                     )}
                   </button>
@@ -215,14 +250,28 @@ export default function InterviewRoom({ session, onComplete }) {
                 evaluation={evaluation}
                 busy={busy}
                 onNext={nextQuestion}
-                onComplete={completeInterview}
+                onComplete={() => endDialog.current?.showModal()}
                 isLastQuestion={isLastQuestion}
               />
             )}
           </div>
 
+          {!evaluation && (
+            <button type="button" className="secondary-btn" disabled={busy} onClick={() => endDialog.current?.showModal()}>{hasAnswers ? 'Finish interview' : 'End interview'}</button>
+          )}
+          <dialog className="interview-confirm" ref={endDialog} aria-labelledby="end-title">
+            <h2 id="end-title">Finish this interview?</h2>
+            <p>{hasAnswers ? 'Your results will include the answers you’ve submitted.' : 'This ends the session before any answers are submitted.'}</p>
+            <div className="workspace-actions">
+              <button type="button" className="secondary-btn" onClick={() => endDialog.current.close()} autoFocus>Keep practicing</button>
+              <button type="button" className="primary-btn" onClick={() => {
+                endDialog.current.close()
+                void finishInterview()
+              }}>{hasAnswers ? 'Finish and view results' : 'End interview'}</button>
+            </div>
+          </dialog>
           {error && <ErrorMessage message={error} />}
-        </main>
+        </section>
       </div>
     </div>
   )
@@ -319,7 +368,6 @@ function Evaluation({ evaluation, busy, onNext, onComplete, isLastQuestion, }) {
           className="primary-btn"
         >
           Next question
-          <ArrowRight size={18} />
         </button>
         )}
       </div>

@@ -1,8 +1,7 @@
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   ArrowRight,
-  BrainCircuit,
   Play,
   Sparkles,
   Building2,
@@ -13,11 +12,53 @@ import {
 
 import { api } from '../../services/api'
 import { Field } from '../common/FormFields'
+import { NovaMark } from '../common/Brand'
 import { ErrorMessage } from '../common/Feedback'
 
-export default function Setup({ onStarted }) {
+export default function Setup({ onStarted, onBack, source }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+
+  const pending = useRef(null)
+  const [resumes, setResumes] = useState([])
+  const [jobs, setJobs] = useState([])
+  const [resumeId, setResumeId] = useState(() => source?.resume_id ?? '')
+  const [jobId, setJobId] = useState(() => source?.job_description_id ?? '')
+  const [interviews, setInterviews] = useState([])
+  const [libraryError, setLibraryError] = useState('')
+  useEffect(() => {
+    const controller = new AbortController()
+    Promise.allSettled([
+      api('/resumes', { signal: controller.signal }).then(setResumes),
+      api('/job-descriptions', { signal: controller.signal }).then(setJobs),
+      api('/interviews?limit=50', { signal: controller.signal }).then(setInterviews),
+    ]).then((results) => {
+      if (!controller.signal.aborted && results.some((item) => item.status === 'rejected')) {
+        setLibraryError('Some saved documents or interviews could not be loaded.')
+      }
+    })
+    return () => controller.abort()
+  }, [])
+
+  async function enter(interview) {
+    if (interview.status === 'created') {
+      await api('/interviews/' + interview.id + '/start', { method: 'POST' })
+    }
+    const state = await api('/interviews/' + interview.id + '/state')
+    onStarted({ interview: state.interview, ...state.turns.at(-1), turns: state.turns })
+  }
+
+  async function resume(interview) {
+    setBusy(true)
+    setError('')
+    try {
+      await enter(interview)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
 
   async function submit(e) {
     e.preventDefault()
@@ -27,10 +68,11 @@ export default function Setup({ onStarted }) {
     const form = new FormData(e.currentTarget)
 
     try {
-      const interview = await api('/interviews', {
-        method: 'POST',
-        body: JSON.stringify({
+      const body = JSON.stringify({
           type: form.get('type'),
+          mode: form.get('mode'),
+          resume_id: Number(form.get('resume_id')) || null,
+          job_description_id: Number(form.get('job_description_id')) || null,
           role: form.get('role'),
           subject: form.get('subject'),
           difficulty: form.get('difficulty'),
@@ -38,17 +80,20 @@ export default function Setup({ onStarted }) {
           target_company: form.get('target_company'),
           focus_areas: form.get('focus_areas'),
           question_count: Number(form.get('question_count')),
-        }),
       })
-
-      const question = await api(`/interviews/${interview.id}/start`, {
-        method: 'POST',
-      })
-
-      onStarted({
-        interview,
-        question,
-      })
+      if (pending.current?.body !== body) {
+        pending.current = { body, requestId: globalThis.crypto?.randomUUID?.() }
+      }
+      if (!pending.current.interview) {
+        const request = pending.current
+        const interview = await api('/interviews', {
+          method: 'POST',
+          body: JSON.stringify({ ...JSON.parse(body), client_request_id: request.requestId }),
+        })
+        request.interview = interview
+        setInterviews((items) => [interview, ...items.filter((item) => item.id !== interview.id)])
+      }
+      await enter(pending.current.interview)
     } catch (error) {
       setError(error.message)
     } finally {
@@ -57,12 +102,12 @@ export default function Setup({ onStarted }) {
   }
 
   return (
-    <div className="page-content">
+    <div className="page-content setup-page">
       <div className="setup-header">
         <button
           type="button"
           className="back-link"
-          onClick={() => window.history.back()}
+          onClick={onBack}
         >
           ← Back
         </button>
@@ -73,9 +118,7 @@ export default function Setup({ onStarted }) {
         </div>
 
         <h1>
-          Design your
-          <br />
-          <span>perfect practice round.</span>
+          Set up a Nova interview
         </h1>
 
         <p>
@@ -84,14 +127,33 @@ export default function Setup({ onStarted }) {
         </p>
       </div>
 
+      {libraryError && <ErrorMessage message={libraryError} />}
+      {interviews.some((item) => ['created', 'in_progress'].includes(item.status)) && (
+        <section className="setup-card saved-interviews">
+          <h2>Continue a saved interview</h2>
+          {interviews.filter((item) => ['created', 'in_progress'].includes(item.status)).map((item) => (
+            <button key={item.id} type="button" className="secondary-btn" disabled={busy} onClick={() => resume(item)}>
+              {item.role} · {item.subject} · {item.mode}
+            </button>
+          ))}
+        </section>
+      )}
       <form onSubmit={submit} className="setup-card">
         <div className="setup-grid">
+          <label className="field-label">
+            Interview mode
+            <select name="mode" className="field-input">
+              <option value="written">Written</option>
+              <option value="voice">Voice</option>
+              <option value="video">Video</option>
+            </select>
+          </label>
           <div>
             <label className="field-label">
               Interview type
               <select name="type" className="field-input">
                 <option value="technical">Technical</option>
-                <option value="hr">HR</option>
+                <option value="hr">HR and behavioral</option>
                 <option value="aptitude">Aptitude</option>
                 <option value="coding">Coding</option>
               </select>
@@ -101,14 +163,14 @@ export default function Setup({ onStarted }) {
           <Field
             label="Target role"
             name="role"
-            defaultValue="Software Developer"
+            defaultValue={source?.job_title?.slice(0, 100) || "Software Developer"}
             required
           />
 
           <Field
             label="Subject"
             name="subject"
-            defaultValue="Python"
+            defaultValue={source?.subject || "Python"}
             required
           />
 
@@ -150,7 +212,8 @@ export default function Setup({ onStarted }) {
               type="text"
               name="target_company"
               className="field-input"
-              placeholder="e.g. Google, TCS, Infosys"
+              defaultValue={source?.company || ""}
+              placeholder="Target company"
               maxLength={120}
             />
           </label>
@@ -193,11 +256,27 @@ export default function Setup({ onStarted }) {
               <option value="15">15 Questions — Full practice</option>
             </select>
           </label>
+          <label className="field-label">
+            Resume
+            <select name="resume_id" className="field-input" value={resumeId} onChange={(event) => setResumeId(event.target.value)}>
+              <option value="">None</option>
+              {source?.resume_id && !resumes.some((item) => item.id === source.resume_id) && <option value={source.resume_id}>{source.resume_filename}</option>}
+              {resumes.map((item) => <option key={item.id} value={item.id}>{item.filename}</option>)}
+            </select>
+          </label>
+          <label className="field-label">
+            Job description
+            <select name="job_description_id" className="field-input" value={jobId} onChange={(event) => setJobId(event.target.value)}>
+              <option value="">None</option>
+              {source?.job_description_id && !jobs.some((item) => item.id === source.job_description_id) && <option value={source.job_description_id}>{source.job_title}</option>}
+              {jobs.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
+            </select>
+          </label>
         </div>
 
         <div className="interview-preview">
           <div className="preview-icon">
-            <BrainCircuit size={26} />
+            <NovaMark />
           </div>
 
           <div>
@@ -205,7 +284,7 @@ export default function Setup({ onStarted }) {
             <p>
               Questions adapt to your experience, target role, focus
               areas, and performance. Every answer receives structured
-              evaluation and improvement feedback.
+              evaluation and improvement feedback. Nova sends relevant text from selected documents and submitted answers to the configured AI provider.
             </p>
           </div>
         </div>

@@ -1,5 +1,5 @@
 
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { Eye, EyeOff } from 'lucide-react'
 
 export function Field({ label, ...props }) {
@@ -11,20 +11,23 @@ export function Field({ label, ...props }) {
   )
 }
 
-export function PasswordField() {
+export function PasswordField({ newPassword = false }) {
+  const id = useId()
   const [visible, setVisible] = useState(false)
 
   return (
-    <label className="field-label">
-      Password
+    <div className="field-label">
+      <label htmlFor={id}>Password</label>
       <div className="password-wrap">
         <input
+          id={id}
           name="password"
           required
           type={visible ? 'text' : 'password'}
-          minLength="8"
+          minLength={newPassword ? 8 : 1}
+          maxLength={128}
           className="field-input password-input"
-          autoComplete="current-password"
+          autoComplete={newPassword ? 'new-password' : 'current-password'}
         />
 
         <button
@@ -36,6 +39,6 @@ export function PasswordField() {
           {visible ? <EyeOff size={19} /> : <Eye size={19} />}
         </button>
       </div>
-    </label>
+    </div>
   )
 }

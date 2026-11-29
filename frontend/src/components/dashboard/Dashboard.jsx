@@ -1,362 +1,83 @@
-import { useEffect, useState } from 'react'
-import {
-  ArrowRight,
-  BookOpen,
-  BrainCircuit,
-  BriefcaseBusiness,
-  ChartNoAxesCombined,
-  ChevronRight,
-  Code2,
-  FileSearch,
-  MessageSquare,
-  Play,
-  Sparkles,
-  Target,
-  Trophy,
-  Zap,
-} from 'lucide-react'
+import { Activity, BookOpen, Braces, CalendarClock, FileText, MessageSquare, Target } from 'lucide-react'
+import { NovaMark } from '../common/Brand'
+import ScoreChart from '../common/ScoreChart'
+import { PracticeLayout } from '../practice/PracticeLayout'
+import { formatDate, useResource } from '../practice/practiceApi'
 
-import { api } from '../../services/api'
-import {
-  ErrorMessage,
-  LoadingState,
-} from '../common/Feedback'
+const dateFormat = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
+const links = [
+  { id: 'resume', title: 'Review a resume', text: 'Compare your experience with a role', Icon: FileText },
+  { id: 'assessments', title: 'Take an assessment', text: 'Practice with timed questions', Icon: Target },
+  { id: 'coding', title: 'Open Coding Arena', text: 'Work through a technical problem', Icon: Braces },
+  { id: 'learning', title: 'Continue learning', text: 'Follow a career roadmap', Icon: BookOpen },
+]
 
-function StatCard({ icon, value, label }) {
-  return (
-    <div className="stat-card">
-      <div className="stat-icon">{icon}</div>
-      <div>
-        <strong>{value}</strong>
-        <span>{label}</span>
-      </div>
-    </div>
-  )
-}
-
-function EmptyState({ icon, title, text }) {
-  return (
-    <div className="empty-state">
-      <div className="empty-icon">{icon}</div>
-      <h3>{title}</h3>
-      <p>{text}</p>
-    </div>
-  )
-}
-
-export default function Dashboard({ start, navigate }) {
-  const [data, setData] = useState(null)
-  const [error, setError] = useState('')
-
-  useEffect(() => {
-    let active = true
-
-    api('/dashboard')
-      .then((result) => {
-        if (active) setData(result)
-      })
-      .catch((err) => {
-        if (active) setError(err.message)
-      })
-
-    return () => {
-      active = false
-    }
-  }, [])
-
-  if (error) {
-    return (
-      <div className="page-content">
-        <ErrorMessage message={error} />
-        <button
-          className="secondary-btn"
-          onClick={() => window.location.reload()}
-        >
-          Retry
-        </button>
-      </div>
-    )
-  }
-
-  if (!data) return <LoadingState />
-
-  const topics = data.topic_performance || []
-  const recommendations = data.recommendations || []
-  const strengths = data.strengths || []
-
-  const quickActions = [
-    {
-      title: 'Nova AI Coach',
-      description: 'Get personalized interview preparation.',
-      icon: BrainCircuit,
-      page: 'nova',
-      label: 'Explore coach',
-    },
-    {
-      title: 'Resume Analyzer',
-      description: 'Improve your resume and identify skill gaps.',
-      icon: FileSearch,
-      page: 'resume',
-      label: 'Explore analyzer',
-    },
-    {
-      title: 'Coding Arena',
-      description: 'Strengthen your programming and DSA skills.',
-      icon: Code2,
-      page: 'coding',
-      label: 'Explore coding',
-    },
-    {
-      title: 'Assessment Center',
-      description: 'Prepare for aptitude and technical tests.',
-      icon: Target,
-      page: 'assessments',
-      label: 'Explore assessments',
-    },
-    {
-      title: 'Learning Roadmaps',
-      description: 'Build a structured learning routine.',
-      icon: BookOpen,
-      page: 'learning',
-      label: 'Explore roadmaps',
-    },
-    {
-      title: 'Career Hub',
-      description: 'Organize your career preparation.',
-      icon: BriefcaseBusiness,
-      page: 'career',
-      label: 'Explore career hub',
-    },
+export default function Dashboard({ start, navigate, viewResult, viewingResult }) {
+  const resource = useResource('/analytics')
+  const data = resource.value
+  const name = data?.display_name?.trim().split(/\s+/)[0]
+  const match = data?.matches?.[0]
+  const roadmaps = data?.roadmaps?.reduce((total, item) => total + item.completed_stages, 0)
+  const points = [...(data?.interview_history || [])].reverse().map((item) => ({
+    id: item.id, label: item.subject, value: item.overall_score,
+    shortLabel: item.completed_at ? dateFormat.format(new Date(item.completed_at)) : item.subject,
+  }))
+  const metrics = [
+    { title: 'Interviews completed', value: data?.completed_interviews, detail: data?.average_interview_score == null ? 'Start with a Nova interview' : data.average_interview_score + '/10 average score', Icon: MessageSquare, page: 'analytics' },
+    { title: 'Latest resume match', value: match?.score != null ? match.score + '%' : null, detail: match?.job || 'Match a resume to a saved role', Icon: FileText, page: 'resume' },
+    { title: 'Coding problems practiced', value: data?.coding?.problems_practiced, detail: data?.coding?.submissions ? data.coding.submissions + ' saved submissions' : 'Open the problem library', Icon: Braces, page: 'coding' },
+    { title: 'Learning stages completed', value: roadmaps, detail: 'Track your career roadmap', Icon: BookOpen, page: 'learning' },
   ]
 
-  return (
-    <div className="page-content dashboard-page">
-      <section className="dashboard-heading">
-        <div>
-          <span className="section-kicker">
-            YOUR PERSONAL WORKSPACE
-          </span>
-          <h1>Preparation overview</h1>
-          <p>
-            Track your progress, strengthen your skills and
-            prepare for your next opportunity with Drishya.
-          </p>
+  return <PracticeLayout title={name ? 'Welcome, ' + name : 'Your overview'} description="See what you’ve practiced and decide what to work on next." resource={resource} className="dashboard-page">
+    {data && <>
+      <section className="dashboard-nova" aria-labelledby="meet-nova">
+        <div className="dashboard-nova-copy">
+          <div className="eyebrow nova-overline"><NovaMark /> Nova AI</div>
+          <h2 id="meet-nova">Get ready for your next interview</h2>
+          <p>Pick a role and practice with questions that adapt to your answers.</p>
+          <div className="workspace-actions">
+            <button type="button" className="primary-btn" onClick={start}>Start mock interview</button>
+            <button type="button" className="ghost-btn" onClick={() => navigate('nova')}>Meet Nova</button>
+          </div>
         </div>
-
-        <div className="dashboard-live-status">
-          <span className="status-dot" />
-          Nova is ready
-        </div>
+        <div className="dashboard-nova-art" aria-hidden="true"><div className="visual-grid" /><NovaMark size="large" /></div>
       </section>
 
-      <section className="dashboard-hero">
-        <div className="dashboard-hero-content">
-          <div className="hero-badge">
-            <Sparkles size={15} />
-            Your AI placement coach
-          </div>
-
-          <h1>
-            Turn preparation
-            <br />
-            <span>into progress.</span>
-          </h1>
-
-          <p>
-            Practice interviews, understand your weak areas
-            and build the confidence to perform in real
-            placement interviews.
-          </p>
-
-          <div className="dashboard-hero-actions">
-            <button onClick={start} className="primary-btn">
-              <Play size={17} fill="currentColor" />
-              Start mock interview
-              <ArrowRight size={17} />
-            </button>
-
-            <button
-              onClick={() => navigate('analytics')}
-              className="dashboard-text-action"
-            >
-              View performance
-              <ArrowRight size={16} />
-            </button>
-          </div>
-        </div>
-
-        <div className="nova-orb">
-          <div className="nova-orb-inner ai-glow">
-            <BrainCircuit size={58} />
-          </div>
-          <span>Nova</span>
-          <small>AI Placement Coach</small>
-        </div>
+      <section className="dashboard-metrics" aria-label="Preparation at a glance">
+        {metrics.map(({ title, value, detail, Icon, page }) => <button type="button" className="dashboard-metric" onClick={() => navigate(page)} key={title}>
+          <span className="metric-heading"><Icon size={17} aria-hidden="true" />{title}</span>
+          <strong>{value ?? '—'}</strong><small>{detail}</small>
+        </button>)}
       </section>
 
-      <section className="dashboard-section">
-        <div className="dashboard-section-heading">
-          <div>
-            <span className="section-kicker">YOUR PROGRESS</span>
-            <h2>Preparation at a glance</h2>
-          </div>
-          <span className="dashboard-section-note">
-            Based on your interview history
-          </span>
-        </div>
-
-        <div className="stats-grid">
-          <StatCard
-            icon={<Target />}
-            value={`${data.overall_readiness ?? 0}%`}
-            label="Overall readiness"
-          />
-
-          <StatCard
-            icon={<MessageSquare />}
-            value={data.completed_interviews ?? 0}
-            label="Completed interviews"
-          />
-
-          <StatCard
-            icon={<Trophy />}
-            value={strengths.length}
-            label="Recorded strengths"
-          />
-
-          <StatCard
-            icon={<Zap />}
-            value={topics.length}
-            label="Topics practiced"
-          />
-        </div>
-      </section>
-
-      <div className="dashboard-grid">
-        <section className="content-card">
-          <div className="section-heading">
-            <div>
-              <span className="section-kicker">PERFORMANCE</span>
-              <h2>Topic performance</h2>
-            </div>
-            <ChartNoAxesCombined size={21} />
-          </div>
-
-          {topics.length ? (
-            <div className="performance-list">
-              {topics.map((topic) => (
-                <div
-                  key={topic.topic}
-                  className="performance-row"
-                >
-                  <div className="performance-label">
-                    <span>{topic.topic}</span>
-                    <strong>{topic.score}%</strong>
-                  </div>
-
-                  <div
-                    className="progress-track"
-                    role="progressbar"
-                    aria-valuenow={topic.score}
-                    aria-valuemin="0"
-                    aria-valuemax="100"
-                    aria-label={`${topic.topic} performance`}
-                  >
-                    <div
-                      className="progress-fill"
-                      style={{
-                        width: `${Math.max(
-                          0,
-                          Math.min(100, topic.score)
-                        )}%`,
-                      }}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <EmptyState
-              icon={<Target />}
-              title="Your progress starts here"
-              text="Complete your first interview to see your topic-wise performance."
-            />
-          )}
+      <div className="dashboard-columns">
+        <section className="practice-panel practice-stack dashboard-performance">
+          <div className="practice-row"><div><h2>Interview performance</h2><p className="muted">Scores from your recent completed interviews</p></div><button type="button" className="secondary-btn" onClick={() => navigate('analytics')}>View performance</button></div>
+          <ScoreChart points={points} label="Recent interview scores out of ten" empty="Complete an interview with Nova to see how your scores change over time." />
+          {data.interview_history?.slice(0, 3).map((item) => <div key={item.id} className="practice-row history-row">
+            <div><strong>{item.role}</strong><p className="muted">{item.subject} · {formatDate(item.completed_at)}</p></div>
+            <button type="button" className="text-btn" disabled={viewingResult} onClick={() => viewResult(item.id)}>View result</button>
+          </div>)}
         </section>
 
-        <section className="content-card">
-          <div className="section-heading">
-            <div>
-              <span className="section-kicker">PERSONALIZED</span>
-              <h2>Nova's recommendations</h2>
-            </div>
-            <Sparkles size={21} />
+        <aside className="practice-panel practice-stack next-panel">
+          <h2>Your next step</h2>
+          {data.next_steps?.[0] && <p className="next-suggestion">{data.next_steps[0]}</p>}
+          <div className="next-links">
+            {links.map(({ id, title, text, Icon }) => <button type="button" onClick={() => navigate(id)} key={id}>
+              <Icon size={19} aria-hidden="true" /><span><strong>{title}</strong><small>{text}</small></span>
+            </button>)}
           </div>
-
-          {recommendations.length ? (
-            <div className="recommendation-list">
-              {recommendations.map((recommendation, index) => (
-                <div
-                  key={`${index}-${recommendation}`}
-                  className="recommendation-item"
-                >
-                  <div className="recommendation-icon">
-                    <ChevronRight size={16} />
-                  </div>
-                  <span>{recommendation}</span>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <EmptyState
-              icon={<Sparkles />}
-              title="Nova is getting ready"
-              text="Complete an interview to receive recommendations based on your performance."
-            />
-          )}
-        </section>
+        </aside>
       </div>
 
-      <section className="dashboard-section quick-access-section">
-        <div className="dashboard-section-heading">
-          <div>
-            <span className="section-kicker">EXPLORE DRISHYA</span>
-            <h2>Your preparation modules</h2>
-            <p>
-              Everything you need to work towards your career goals.
-            </p>
-          </div>
-        </div>
-
-        <div className="dashboard-quick-grid">
-          {quickActions.map((item) => {
-            const Icon = item.icon
-
-            return (
-              <button
-                type="button"
-                key={item.page}
-                className="dashboard-action-card"
-                onClick={() => navigate(item.page)}
-              >
-                <div className="dashboard-action-icon">
-                  <Icon size={21} />
-                </div>
-
-                <div className="dashboard-action-content">
-                  <strong>{item.title}</strong>
-                  <span>{item.description}</span>
-                </div>
-
-                <div className="dashboard-action-footer">
-                  <span>{item.label}</span>
-                  <ArrowRight size={16} />
-                </div>
-              </button>
-            )
-          })}
-        </div>
+      <section className="practice-panel practice-stack dashboard-activity">
+        <div className="practice-row"><h2>Recent activity</h2><Activity size={18} aria-hidden="true" /></div>
+        {data.recent_activity?.length ? <ul className="activity-rows">
+          {data.recent_activity.slice(0, 5).map((item, index) => <li key={index}><CalendarClock size={16} aria-hidden="true" /><span>{item.label}</span><time dateTime={item.at}>{formatDate(item.at)}</time></li>)}
+        </ul> : <p className="muted">Your activity will appear here as you practice, learn, and compare resumes.</p>}
       </section>
-    </div>
-  )
+    </>}
+  </PracticeLayout>
 }

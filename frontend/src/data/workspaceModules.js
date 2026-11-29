@@ -21,7 +21,7 @@ export const workspaceModules = {
       'Analyze your resume, identify missing skills and improve its alignment with your target job descriptions.',
     features: [
       'Resume parsing and skill extraction',
-      'ATS compatibility analysis',
+      'Resume compatibility estimate',
       'Job description matching',
     ],
   },

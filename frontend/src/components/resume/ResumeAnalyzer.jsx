@@ -1,11 +1,9 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { renderAsync } from 'docx-preview'
 import { api, API_BASE_URL } from '../../services/api'
 import {
   UploadCloud,
   FileText,
-  File,
   Trash2,
   Eye,
   X,
@@ -52,7 +50,8 @@ function formatSize(characters) {
   return `${Number(characters || 0).toLocaleString()} characters`
 }
 
-function ResumeAnalyzer() {
+function ResumeAnalyzer({ onPractice }) {
+  const [section, setSection] = useState('documents')
   const fileInputRef = useRef(null)
 
   const [resumes, setResumes] = useState([])
@@ -65,7 +64,8 @@ function ResumeAnalyzer() {
 
   const [previewUrl, setPreviewUrl] = useState('')
   const [previewLoading, setPreviewLoading] = useState(false)
-  const docxContainerRef = useRef(null)
+  const [docxPreview, setDocxPreview] = useState(null)
+  const previewDialog = useRef(null)
 
   const [analysis, setAnalysis] = useState(null)
   const [analyzingId, setAnalyzingId] = useState(null)
@@ -80,6 +80,22 @@ function ResumeAnalyzer() {
   const [matchingJobId, setMatchingJobId] = useState(null)
   const [matchResumeIds, setMatchResumeIds] = useState({})
   const [matchReport, setMatchReport] = useState(null)
+  const [planState, setPlanState] = useState(null)
+  const careerPlan = planState?.source === matchReport ? planState?.plan : null
+
+  async function loadCareerPlan() {
+    const source = matchReport
+    setPlanState({ source, busy: true })
+    try {
+      const plan = await api('/job-descriptions/' + source.job_description_id + '/recommendations', {
+        method: 'POST',
+        body: JSON.stringify({ resume_id: source.resume_id }),
+      })
+      setPlanState((current) => current?.source === source ? { source, plan } : current)
+    } catch (error) {
+      setPlanState((current) => current?.source === source ? { source, error: error.message } : current)
+    }
+  }
   const [matchError, setMatchError] = useState('')
 
   const [jobForm, setJobForm] = useState({
@@ -222,6 +238,7 @@ function ResumeAnalyzer() {
 
 
   const handleAnalyze = async (resume, forceRefresh = false) => {
+    setSection('reports')
     setAnalyzingId(resume.id)
     setAnalysisError('')
     if (!forceRefresh || analysisResume?.id !== resume.id) {
@@ -270,45 +287,32 @@ function ResumeAnalyzer() {
 
 
   useEffect(() => {
-    if (
-      !selectedResume ||
-      selectedResume.file_type !== 'docx' ||
-      !previewUrl ||
-      !docxContainerRef.current
-    ) {
-      return
-    }
-
-    let cancelled = false
-
-    const renderDocument = async () => {
+    if (selectedResume?.file_type !== 'docx' || !previewUrl) return
+    const controller = new AbortController()
+    async function renderDocument() {
       try {
-        const response = await fetch(previewUrl)
+        const [response, renderer] = await Promise.all([
+          fetch(previewUrl, { signal: controller.signal }),
+          import('docx-preview'),
+        ])
         const blob = await response.blob()
-
-        if (!cancelled && docxContainerRef.current) {
-          await renderAsync(blob, docxContainerRef.current, null, {
-            className: 'docx-preview-document',
-            inWrapper: true,
-            ignoreWidth: false,
-            ignoreHeight: false,
-            breakPages: true,
-          })
-        }
+        const body = document.createElement('div')
+        await renderer.renderAsync(blob, body, null, {
+          className: 'docx-preview-document',
+          renderAltChunks: false,
+          useBase64URL: true,
+        })
+        for (const link of body.querySelectorAll('a')) link.removeAttribute('href')
+        if (controller.signal.aborted) return
+        const policy = "<meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:\">"
+        setDocxPreview({ source: previewUrl, document: policy + body.innerHTML })
       } catch {
-        if (!cancelled) {
-          setError('Could not render this Word document.')
-        }
+        if (!controller.signal.aborted) setDocxPreview({ source: previewUrl, error: 'Could not render this Word document.' })
       }
     }
-
-    renderDocument()
-
-    return () => {
-      cancelled = true
-    }
+    void renderDocument()
+    return () => controller.abort()
   }, [selectedResume, previewUrl])
-
 
   useEffect(() => {
     return () => {
@@ -449,14 +453,26 @@ function ResumeAnalyzer() {
     }
   }
 
-  const handleResumeMatch = async (job) => {
-    const resumeId = matchResumeIds[job.id] || job.resume_id
+  useEffect(() => {
+    if (selectedResume && !previewDialog.current?.open) previewDialog.current?.showModal()
+  }, [selectedResume])
+
+  function closePreview() {
+    setSelectedResume(null)
+    setPreviewUrl('')
+    setDocxPreview(null)
+  }
+
+  const handleResumeMatch = async (job, forceRefresh = false, selectedResumeId = null) => {
+    if (matchingJobId !== null) return
+    const resumeId = selectedResumeId || matchResumeIds[job.id] || job.resume_id
 
     if (!resumeId) {
       setError('Please select a resume before matching.')
       return
     }
 
+    setSection('reports')
     setMatchingJobId(job.id)
     setMatchError('')
     setMatchReport(null)
@@ -469,7 +485,7 @@ function ResumeAnalyzer() {
           method: 'POST',
           body: JSON.stringify({
             resume_id: Number(resumeId),
-            force_refresh: true,
+            force_refresh: forceRefresh,
           }),
         }
       )
@@ -496,8 +512,7 @@ function ResumeAnalyzer() {
           <h1>Resume Analyzer</h1>
 
           <p>
-            Upload your resume, explore its extracted content and
-            prepare it for AI-powered career analysis.
+            Upload a resume, check it against a saved job description, and prepare for a role with Nova. Analysis and matching send relevant document text to the configured AI provider.
           </p>
         </div>
 
@@ -506,8 +521,23 @@ function ResumeAnalyzer() {
         </div>
       </div>
 
+      <div className="resume-tabs" role="group" aria-label="Resume workspace">
+        {[['documents', 'Documents'], ['jobs', 'Job descriptions'], ['reports', 'Reports']].map(([id, label]) => (
+          <button type="button" key={id} aria-pressed={section === id} onClick={() => setSection(id)}>{label}</button>
+        ))}
+      </div>
+      {section === 'reports' && !matchReport && !analysis && matchingJobId === null && !analyzingId && !matchError && !analysisError && (
+        <section className="practice-panel practice-stack">
+          <h2>Nova reports</h2><p className="muted">Open a resume analysis or match a resume with a saved job description to see its report here.</p>
+          <div className="workspace-actions">
+            <button type="button" className="secondary-btn" onClick={() => setSection('documents')}>Open documents</button>
+            <button type="button" className="secondary-btn" onClick={() => setSection('jobs')}>Open job descriptions</button>
+          </div>
+        </section>
+      )}
+      {section === 'reports' && matchingJobId !== null && <div className="resume-analysis-loading" role="status"><RefreshCw className="resume-spin" size={20} />Comparing your resume with this role…</div>}
       {error && (
-        <div className="resume-alert error">
+        <div className="resume-alert error" role="alert">
           <AlertCircle size={18} />
           <span>{error}</span>
           <button onClick={() => setError('')} aria-label="Dismiss error">
@@ -517,7 +547,7 @@ function ResumeAnalyzer() {
       )}
 
       {success && (
-        <div className="resume-alert success">
+        <div className="resume-alert success" role="status">
           <CheckCircle2 size={18} />
           <span>{success}</span>
           <button onClick={() => setSuccess('')} aria-label="Dismiss message">
@@ -527,6 +557,7 @@ function ResumeAnalyzer() {
       )}
 
       <section
+        hidden={section !== 'documents'}
         className={`resume-upload-zone ${dragging ? 'dragging' : ''} ${uploading ? 'uploading' : ''}`}
         onDragOver={(event) => {
           event.preventDefault()
@@ -578,7 +609,7 @@ function ResumeAnalyzer() {
         </span>
       </section>
 
-      <section className="job-manager">
+      <section className="job-manager" hidden={section !== 'jobs'}>
         <div className="resume-section-heading">
           <div>
             <span className="section-kicker">CAREER TARGETING</span>
@@ -798,7 +829,7 @@ function ResumeAnalyzer() {
       </section>
 
       {matchError && (
-  <div className="resume-alert error">
+  <div className="resume-alert error" role="alert">
     <AlertCircle size={18} />
     <span>{matchError}</span>
     <button
@@ -810,12 +841,12 @@ function ResumeAnalyzer() {
   </div>
 )}
 
-{matchReport && (
+{section === 'reports' && matchReport && (
   <section className="resume-analysis-section match-report">
     <div className="resume-section-heading">
       <div>
         <span className="section-kicker">NOVA AI · JOB COMPATIBILITY</span>
-        <h2>Resume–Job Match Report</h2>
+        <h2>Resume compatibility estimate</h2>
         <p>
           {matchReport.resume_filename} · {matchReport.job_title}
           {matchReport.company ? ` at ${matchReport.company}` : ''}
@@ -823,6 +854,35 @@ function ResumeAnalyzer() {
       </div>
     </div>
 
+    <p className="muted">Scores estimate how closely the resume evidence aligns with the job requirements.</p>
+    <div className="workspace-actions">
+      <button type="button" className="secondary-btn" disabled={matchingJobId !== null} onClick={() =>
+        handleResumeMatch({ id: matchReport.job_description_id }, true, matchReport.resume_id)
+      }>Refresh match</button>
+      <button type="button" className="primary-btn" onClick={() => onPractice(matchReport)}>Practice with Nova</button>
+      <button type="button" className="secondary-btn" disabled={planState?.source === matchReport && planState.busy} onClick={loadCareerPlan}>
+        {planState?.source === matchReport && planState.busy ? 'Preparing career plan…' : 'Generate career plan'}
+      </button>
+    </div>
+    {planState?.source === matchReport && planState.error && <p role="alert">{planState.error}</p>}
+    {careerPlan && (
+      <section className="analysis-card">
+        <h3>Personalized career plan</h3>
+        <ul>
+          {careerPlan.learning_plan.map((item) => (
+            <li key={item.skill}><strong>{item.skill}</strong> · {item.priority} priority · about {item.estimated_hours} hours
+              <p>{item.exercise}</p>
+            </li>
+          ))}
+        </ul>
+        {[
+          ['Resume improvements', careerPlan.resume_improvements],
+          ['Portfolio projects', careerPlan.portfolio_projects],
+          ['Interview topics', careerPlan.interview_topics],
+          ['Immediate actions', careerPlan.immediate_actions],
+        ].map(([label, items]) => <div key={label}><h4>{label}</h4>{renderAnalysisList(items)}</div>)}
+      </section>
+    )}
     <div className="match-score-grid">
       {[
         ['Overall Match', matchReport.report.match_score],
@@ -832,16 +892,14 @@ function ResumeAnalyzer() {
       ].map(([label, score]) => (
         <article className="analysis-card match-score-card" key={label}>
           <span>{label}</span>
-          <strong>{Math.round(score)}%</strong>
-          <div className="match-score-track">
-            <div style={{ width: `${score}%` }} />
-          </div>
+          <strong>{score == null ? 'N/A' : Math.round(score) + '%'}</strong>
+          {score != null && <progress className="match-score-track" max={100} value={score} aria-label={label} />}
         </article>
       ))}
     </div>
 
     <div className="analysis-grid">
-      <article className="analysis-card">
+      <article className="analysis-card status-match">
         <div className="analysis-card-heading">
           <CheckCircle2 size={19} />
           <h3>Matched Skills</h3>
@@ -860,7 +918,7 @@ function ResumeAnalyzer() {
         )}
       </article>
 
-      <article className="analysis-card">
+      <article className="analysis-card status-partial">
         <div className="analysis-card-heading">
           <AlertCircle size={19} />
           <h3>Partially Matched Skills</h3>
@@ -879,10 +937,10 @@ function ResumeAnalyzer() {
         )}
       </article>
 
-      <article className="analysis-card">
+      <article className="analysis-card status-missing">
         <div className="analysis-card-heading">
           <X size={19} />
-          <h3>Missing Skills</h3>
+          <h3>Skills without resume evidence</h3>
         </div>
 
         {matchReport.report.missing_skills?.length ? (
@@ -894,7 +952,7 @@ function ResumeAnalyzer() {
             </div>
           ))
         ) : (
-          <p className="analysis-empty-text">No missing skills identified.</p>
+          <p className="analysis-empty-text">Every listed skill has some resume evidence.</p>
         )}
       </article>
 
@@ -934,7 +992,7 @@ function ResumeAnalyzer() {
 )}
 
 
-      <section className="resume-library">
+      <section className="resume-library" hidden={section !== 'documents'}>
         <div className="resume-section-heading">
           <div>
             <span className="section-kicker">YOUR DOCUMENTS</span>
@@ -991,7 +1049,7 @@ function ResumeAnalyzer() {
                 <div className="resume-card-actions">
                   <button
                     onClick={() => openResume(resume)}
-                    title="View extracted text"
+                    title="View original document"
                     aria-label={`View ${resume.filename}`}
                   >
                     <Eye size={18} />
@@ -1031,8 +1089,8 @@ function ResumeAnalyzer() {
       </section>
 
 
-      {analysisError && (
-        <div className="resume-alert error">
+      {section === 'reports' && analysisError && (
+        <div className="resume-alert error" role="alert">
           <AlertCircle size={18} />
           <span>{analysisError}</span>
           <button
@@ -1051,7 +1109,7 @@ function ResumeAnalyzer() {
         </div>
       )}
 
-      {analysis && (
+      {section === 'reports' && analysis && (
         <section className="resume-analysis-section">
           <div className="resume-section-heading">
             <div>
@@ -1173,6 +1231,20 @@ function ResumeAnalyzer() {
             </article>
 
             <article className="analysis-card">
+              <div className="analysis-card-heading"><BriefcaseBusiness size={19} /><h3>Internships</h3></div>
+              {analysis.internships?.length ? analysis.internships.map((item, index) => (
+                <div className="analysis-entry" key={index}>
+                  {item.role && <h4>{item.role}</h4>}
+                  {[item.company, item.duration].filter(Boolean).length > 0 && <p>{[item.company, item.duration].filter(Boolean).join(' · ')}</p>}
+                  {renderAnalysisList(item.responsibilities)}
+                </div>
+              )) : <p className="analysis-empty-text">No internships documented.</p>}
+            </article>
+            <article className="analysis-card">
+              <div className="analysis-card-heading"><Award size={19} /><h3>Achievements</h3></div>
+              {renderAnalysisList(analysis.achievements)}
+            </article>
+            <article className="analysis-card">
               <div className="analysis-card-heading">
                 <Code2 size={19} />
                 <h3>Projects</h3>
@@ -1233,38 +1305,24 @@ function ResumeAnalyzer() {
 
 
       {selectedResume && (
-        <div
-          className="resume-modal-backdrop"
-          onClick={() => {
-            setSelectedResume(null)
-            setPreviewUrl((previous) => {
-              if (previous) URL.revokeObjectURL(previous)
-              return ''
-            })
-          }}
+        <dialog
+          ref={previewDialog}
+          className="resume-modal resume-document-modal"
+          aria-labelledby="original-resume-title"
+          onClose={closePreview}
         >
-          <section
-            className="resume-modal resume-document-modal"
-            role="dialog"
-            aria-modal="true"
-            onClick={(event) => event.stopPropagation()}
-          >
             <div className="resume-modal-header">
               <div>
                 <span className="section-kicker">
                   RESUME PREVIEW
                 </span>
-                <h2>{selectedResume.filename}</h2>
+                <h2 id="original-resume-title">{selectedResume.filename}</h2>
               </div>
 
               <button
-                onClick={() => {
-                  setSelectedResume(null)
-                  setPreviewUrl((previous) => {
-                    if (previous) URL.revokeObjectURL(previous)
-                    return ''
-                  })
-                }}
+                onClick={() => previewDialog.current?.close()}
+                type="button"
+                autoFocus
                 aria-label="Close preview"
               >
                 <X size={20} />
@@ -1284,10 +1342,11 @@ function ResumeAnalyzer() {
                   className="resume-pdf-frame"
                 />
               ) : (
-                <div
-                  ref={docxContainerRef}
-                  className="resume-docx-frame"
-                />
+                docxPreview?.source === previewUrl && docxPreview.error
+                  ? <p role="alert">{docxPreview.error}</p>
+                  : docxPreview?.source === previewUrl
+                    ? <iframe sandbox="" title={selectedResume.filename} srcDoc={docxPreview.document} className="resume-pdf-frame" />
+                  : <p role="status">Preparing the Word preview…</p>
               )}
             </div>
 
@@ -1298,19 +1357,12 @@ function ResumeAnalyzer() {
 
               <button
                 className="resume-primary-btn"
-                onClick={() => {
-                  setSelectedResume(null)
-                  setPreviewUrl((previous) => {
-                    if (previous) URL.revokeObjectURL(previous)
-                    return ''
-                  })
-                }}
+                onClick={() => previewDialog.current?.close()}
               >
                 Close Preview
               </button>
             </div>
-          </section>
-        </div>
+        </dialog>
       )}
     </div>
   )
