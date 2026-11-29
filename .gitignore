@@ -8,8 +8,8 @@ venv/
 
 # Environment variables
 .env
-backend/.env.example
-backend/.env
+.env.*
+!.env.example
 
 # IDE
 .vscode/
@@ -18,4 +18,5 @@ backend/.env
 .DS_Store
 Thumbs.db
 
+.pytest_cache/
 private_uploads/
