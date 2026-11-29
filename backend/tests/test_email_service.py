@@ -15,7 +15,8 @@ class FakeSMTP:
     def __exit__(self, exc_type, exc, tb):
         return False
 
-    def starttls(self):
+    def starttls(self, *, context):
+        assert context.check_hostname
         return None
 
     def login(self, username, password):
