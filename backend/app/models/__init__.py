@@ -10,6 +10,7 @@ from app.models.job_description import JobDescription
 from app.models.practice import AssessmentAttempt, CodingSubmission, JobApplication, RoadmapProgress
 from app.models.question import Question
 from app.models.resume import ResumeProfile
+from app.models.resume_builder import ResumeDraft, ResumeDraftVersion
 from app.models.resume_job_matches import ResumeJobMatch, ResumeMatchSnapshot
 from app.models.user import User
 
@@ -32,6 +33,8 @@ __all__ = [
     "ResumeJobMatch",
     "ResumeMatchSnapshot",
     "ResumeProfile",
+    "ResumeDraft",
+    "ResumeDraftVersion",
     "RevokedSession",
     "RoadmapProgress",
     "User",

@@ -8,7 +8,10 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.api.routes import analytics, auth, college, dashboard, interviews, job_descriptions, practice, resume, resume_matching, users
+from app.api.routes import (
+    analytics, auth, college, dashboard, institution_academics, institution_registration,
+    interviews, job_descriptions, practice, resume, resume_builder, resume_matching, users,
+)
 from app.core.config import get_settings
 from app.core.request_limits import RequestLimits
 from app.database.connection import get_db
@@ -51,10 +54,13 @@ app.include_router(dashboard.router, prefix="/api")
 app.include_router(interviews.router, prefix="/api")
 app.include_router(users.router, prefix="/api")
 app.include_router(resume.router, prefix="/api")
+app.include_router(resume_builder.router, prefix="/api")
 app.include_router(job_descriptions.router, prefix="/api")
 app.include_router(resume_matching.router, prefix="/api")
 app.include_router(practice.router, prefix="/api")
 app.include_router(analytics.router, prefix="/api")
+app.include_router(institution_registration.router, prefix="/api")
+app.include_router(institution_academics.router, prefix="/api")
 app.include_router(college.router, prefix="/api")
 
 

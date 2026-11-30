@@ -85,7 +85,7 @@ def list_institutions(current_user: CurrentUser, db: DbSession):
         InstitutionInvitation.expires_at > datetime.now(timezone.utc),
     ).order_by(Institution.name))
     return {
-        "institutions": [dict(id=org.id, name=org.name, role=member.role, department=member.department, batch=member.batch) for org, member in members],
+        "institutions": [dict(id=org.id, name=org.name, role=member.role, department=member.department, batch=member.batch, trust_status=org.trust_status) for org, member in members],
         "invitations": [dict(id=invite.id, institution=org.name, role=invite.role, expires_at=invite.expires_at) for org, invite in invites],
     }
 
@@ -115,7 +115,9 @@ def accept_invitation(invite_id: int, current_user: CurrentUser, db: DbSession):
 @router.post("/{institution_id}/invitations", status_code=201)
 def create_invitation(institution_id: int, payload: InviteRequest, current_user: CurrentUser, db: DbSession):
     ensure_member(db, institution_id, current_user.id, "admin")
-    db.execute(select(Institution.id).where(Institution.id == institution_id).with_for_update())
+    institution = db.scalar(select(Institution).where(Institution.id == institution_id).with_for_update())
+    if institution.trust_status == "unverified":
+        raise HTTPException(403, "Verify the institution domain before inviting members.")
     email = str(payload.email).lower()
     already_member = db.scalar(select(InstitutionMember.id).join(User, User.id == InstitutionMember.user_id).where(
         InstitutionMember.institution_id == institution_id, User.email == email,

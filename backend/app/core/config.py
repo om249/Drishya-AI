@@ -1,6 +1,6 @@
 from functools import lru_cache
 
-from pydantic import PostgresDsn
+from pydantic import Field, PostgresDsn
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     openrouter_model: str | None = None
 
     frontend_origins: str = ""
+    resume_version_limit: int = Field(default=30, ge=5, le=100)
 
     # Authentication
     access_token_expire_minutes: int = 60 * 24
