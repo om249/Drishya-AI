@@ -47,15 +47,30 @@ Open `http://localhost:5173`. Vite forwards same-origin requests under `/api` to
 
 Free AI quotas and supported models vary by provider. Select a structured-output model available through your provider account. If all providers are unavailable, AI operations return a retriable error. Curated quizzes, roadmaps, coding drafts, applications and college administration remain available. For email failures, check the relay’s authorized sender, STARTTLS port, and authentication settings.
 
+## Resume Builder
+
+Open **Resume Builder** under Preparation. Create a standard draft, target a job description or review an existing resume import. Use **Save version** for checkpoints, **Download DOCX** for an editable document, and **Print / Save PDF** for browser PDF output. See the [Resume Builder guide](docs/RESUME_BUILDER.md).
+
 ## College Workspace
 
-Provision each institution with a verified admin account. Run this from `backend`.
+Sign up or sign in with your verified Drishya account. Open **College Workspace** and select **Create institution workspace**. Choose college, university or training institute. The account that creates the workspace becomes its Institution Admin.
+
+For domain verification, register with the same official email on your Drishya account and a website on that domain. Publish the displayed `_drishya` TXT record and select **Check DNS record**. New unverified workspaces can configure academic groups. Invitations unlock after successful domain proof. Existing workspaces keep their existing access. DNS verification uses the configured resolver. [dnspython resolver documentation](https://dnspython.readthedocs.io/en/stable/resolver-class.html)
+
+The operator can also provision legacy institutions through the existing backend command. Run this from `backend`.
 
 ```powershell
 ..\venv\Scripts\python.exe -m app.manage_college --name "Example College" --admin-email "admin@example.org"
 ```
 
-Admins invite students, coordinators and mentors using their account emails. Recipients accept in College Workspace within seven days. Coordinators publish interview and assessment assignments by department or batch. Admins and coordinators post announcements. Mentors view announcements, assignments and aggregate reports. Students verify completion with qualifying practice activity during the assignment window. Staff reports show aggregate counts for cohorts of at least three. Student resumes, answers, recordings and individual scores are private.
+| Role | Current permissions |
+| --- | --- |
+| Institution Admin | Configure academic groups, manage invitations after domain verification or in a legacy workspace, post announcements, review aggregates. |
+| Placement coordinator | Publish interview and assessment assignments by department or batch, post announcements, review aggregates. |
+| Faculty or mentor | View announcements, assignments and aggregate reports. |
+| Student | Accept invitations, view targeted assignments and verify completion with qualifying practice activity during the assignment window. |
+
+Invitees accept in College Workspace within seven days using the email on their Drishya account. Staff reports show aggregate counts for cohorts of at least three. Resumes, answers, recordings and individual scores remain private. The new academic group catalog supports parent groups and archiving. Existing invitation and assignment targeting still uses department and batch labels.
 
 ## Database and tests
 

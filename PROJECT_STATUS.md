@@ -1,6 +1,21 @@
 # Drishya project status
 
-Updated 29 November 2026.
+Updated 30 November 2026.
+
+## Batch 8 and Batch 9
+
+| Batch | Delivered in this update | Remaining |
+| --- | --- | --- |
+| 8 · Intelligent Resume Builder | Private standard, JD and import flows. Structured editor, six templates, live preview, autosave, manual checkpoints and restoration, archive and duplication, editable DOCX and browser Save as PDF. Owner-scoped analyzer imports, compatibility reporting, reviewed Nova excerpt edits, and explicit Analyzer and interview snapshots. | Live page boundaries and page-count feedback, direct PDF download, multilingual export checks, finer-grained import mapping, JD-level tailoring suggestions by section, richer formatting controls, saved-target changes after draft creation, durable AI caching and authorized drive selection. |
+| 9 · Advanced Institution Workspace | Self-registration by verified account, college/university/training institute profiles on creation, explicit trust status, DNS TXT verification, role-gated invitations, per-account registration cap, verification retry interval, and audit events for registration and proof. Admin-managed academic groups with tenant-scoped parents and archive/restore workflows. Existing memberships, invitations, assignments and aggregate reporting retain their established behavior. | Institution profile editing and guided onboarding, academic group membership and transfers, roster or staff management, CSV/XLSX student import, granular staff/TPO permissions, company and recruitment drive management, eligibility, applications, rounds, outcomes, scoped preparation plans, coding and resume assignments, consent and review, notifications, reports and exports, broader audit coverage and exceptional dispute handling. |
+
+Next implementation task for Batch 8 is page-aware preview and PDF rendering validation, followed by reviewable JD tailoring suggestions. Next for Batch 9 is tenant-scoped academic group membership and transfer history. Connect group selectors to invitations and assignments while preserving existing department and batch labels.
+
+Revisions `20261130_16`, `20261130_17` and `20261130_18` were applied to the configured local PostgreSQL database. They add `resume_drafts`, `resume_draft_versions`, `institution_audit` and `institution_academic_groups`, plus institution profile, registration and verification fields. Existing institutions retain the internal `legacy` trust status. Alembic reported no pending schema changes. DNS resolution uses the open-source `dnspython` dependency already installed through email validation and now declared directly. No provider credentials or SMTP configuration were changed.
+
+All 27 backend tests passed with isolated SQLite and a freshly migrated PostgreSQL database. Frontend lint and production build passed. Current verification covered draft ownership and revision conflicts, editable DOCX exports from all six templates, uploaded and Analyzer-owned imports, mocked Nova writing constraints, DNS registration and tenant isolation, and academic group parent and archive rules. Chrome covered desktop editing, autosave and checkpoints, mobile preview in the dark theme, self-registration and the academic group lifecycle. PDF text extraction verified a one-page A4 document and a five-page US Letter document with Latin-accented text, an active hyperlink, and no blank pages. Verification of live DNS and provider responses requires a controlled institutional domain and configured AI providers.
+
+See the [Resume Builder guide](docs/RESUME_BUILDER.md), [API reference](docs/API.md), and [local setup and role matrix](README.md#college-workspace).
 
 ## Repository audit
 
@@ -40,7 +55,7 @@ The audit found provider errors and authentication errors that could surface int
 | `20261129_14` | Added account token versions, reset codes and revoked-session lookup. |
 | `20261129_15` | Added interview creation idempotency, an interview analytics index, and match-score snapshots with a backfill. |
 
-Reviewed the upgrade SQL and applied it to a fresh isolated PostgreSQL database and the configured local database. Local PostgreSQL is at `20261129_15`. Counts in seven pre-existing tables were preserved. Aligned ORM metadata with historical constraints and nullable upload paths. `alembic check` reported no pending upgrade operations.
+Reviewed the upgrade SQL and applied it to a fresh isolated PostgreSQL database and the configured local database. Before Batches 8 and 9, local PostgreSQL was at `20261129_15`. Counts in seven pre-existing tables were preserved. Aligned ORM metadata with historical constraints and nullable upload paths. `alembic check` reported no pending upgrade operations.
 
 ## Verification
 
