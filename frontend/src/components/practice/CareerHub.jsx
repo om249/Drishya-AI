@@ -54,6 +54,7 @@ export default function CareerHub({ navigate }) {
   return (
     <PracticeLayout title="Career Hub" description="Organize job applications, interview dates, and role-specific preparation." resource={applications}>
       <div className="workspace-actions">
+        <button className="secondary-btn" type="button" onClick={() => navigate('resume-builder')}>Build a resume</button>
         <button className="secondary-btn" type="button" onClick={() => navigate('resume')}>Manage resumes and job descriptions</button>
         <button className="secondary-btn" type="button" onClick={() => navigate('learning')}>Explore career paths</button>
       </div>

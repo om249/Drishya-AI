@@ -50,7 +50,7 @@ function formatSize(characters) {
   return `${Number(characters || 0).toLocaleString()} characters`
 }
 
-function ResumeAnalyzer({ onPractice }) {
+function ResumeAnalyzer({ onPractice, sourceId }) {
   const [section, setSection] = useState('documents')
   const fileInputRef = useRef(null)
 
@@ -1038,6 +1038,7 @@ function ResumeAnalyzer({ onPractice }) {
                   <h3 title={resume.filename}>
                     {resume.filename}
                   </h3>
+                  {sourceId === resume.id && <p className="muted">Copy from Resume Builder</p>}
 
                   <div className="resume-card-meta">
                     <span>{resume.file_type?.toUpperCase()}</span>

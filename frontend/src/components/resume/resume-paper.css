@@ -1,0 +1,46 @@
+.resume-paper {
+  --paper-color: #222;
+  --paper-font: Arial, sans-serif;
+  --paper-title-size: 24pt;
+  color-scheme: light;
+  background: white;
+  color: #222;
+  font: var(--paper-font-size)/var(--paper-line-height) var(--paper-font);
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  aspect-ratio: 210 / 297;
+  box-sizing: border-box;
+  margin: 0;
+  padding: clamp(1rem, 7vw, var(--paper-margin));
+  box-shadow: 0 3px 15px #0002;
+  overflow-wrap: anywhere;
+  print-color-adjust: exact;
+}
+.resume-paper[data-size="Letter"] { aspect-ratio: 8.5 / 11; }
+.resume-paper[data-template="modern"] { --paper-color: #174e6b; --paper-font: Calibri, Arial, sans-serif; --paper-title-size: 29pt; }
+.resume-paper[data-template="executive"] { --paper-color: #542d3d; --paper-font: Georgia, serif; --paper-title-size: 27pt; }
+.resume-paper[data-template="minimalist"] { --paper-color: #414141; --paper-font: Calibri, Arial, sans-serif; --paper-title-size: 26pt; }
+.resume-paper[data-template="technical"] { --paper-color: #205842; --paper-font: Consolas, monospace; --paper-title-size: 23pt; }
+.resume-paper[data-template="contemporary"] { --paper-color: #3c3981; --paper-title-size: 30pt; }
+.resume-paper header { margin-bottom: 1em; break-inside: avoid; }
+.resume-paper[data-template="executive"] header,
+.resume-paper[data-template="contemporary"] header { text-align: center; }
+.resume-paper :is(h2, h3, h4) { color: var(--paper-color); font-family: inherit; margin: 0; letter-spacing: normal; break-after: avoid; }
+.resume-paper h2 { font-size: var(--paper-title-size); line-height: 1.12; }
+.resume-paper h3 { margin-top: 1em; font-size: 1.2em; line-height: 1.3; }
+.resume-paper[data-template="executive"] h3,
+.resume-paper[data-template="modern"] h3 { border-bottom: 1px solid var(--paper-color); }
+.resume-paper[data-template="classic"] h3 { text-transform: uppercase; }
+.resume-paper[data-template="technical"] h3 { letter-spacing: .08em; }
+.resume-paper[data-template="minimalist"] section + section { margin-top: 1.5em; }
+.resume-paper[data-template="contemporary"] header { border-bottom: 3px solid var(--paper-color); padding-bottom: .6em; }
+.resume-paper h4 { font-size: 1em; }
+.resume-paper p { margin: .18em 0; white-space: pre-wrap; orphans: 2; widows: 2; }
+.resume-paper .paper-headline { color: var(--paper-color); font-size: 1.16em; }
+.resume-paper .paper-meta { color: #4b4b4b; font-size: .95em; }
+.resume-paper .paper-entry { padding-top: .35em; }
+.resume-paper ul { margin: .25em 0 .25em 1.15em; padding: 0; list-style: disc; }
+.resume-paper li { white-space: pre-wrap; orphans: 2; widows: 2; }
+.resume-paper .paper-links { display: inline-flex; flex-wrap: wrap; gap: 0 .65em; }
+.resume-paper a { text-decoration: underline; color: var(--paper-color); }

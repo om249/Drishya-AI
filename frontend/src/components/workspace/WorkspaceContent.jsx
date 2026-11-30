@@ -17,6 +17,7 @@ const CollegeWorkspace = lazy(() => import('../practice/CollegeWorkspace'))
 const Performance = lazy(() => import('../practice/Performance'))
 const pages = { coding: CodingArena, assessments: Assessments, learning: LearningRoadmaps, career: CareerHub, analytics: Performance, institutions: CollegeWorkspace, settings: Account }
 
+const ResumeBuilder = lazy(() => import('../resume/ResumeBuilder'))
 const ResumeAnalyzer = lazy(() => import('../resume/ResumeAnalyzer'))
 
 function WorkspaceContent({
@@ -32,6 +33,7 @@ function WorkspaceContent({
   logout,
 }) {
   const [interviewSource, setInterviewSource] = useState(null)
+  const [analyzerSource, setAnalyzerSource] = useState(null)
   const [assessmentTopic, setAssessmentTopic] = useState('')
   const [resultError, setResultError] = useState('')
   const [viewingResult, setViewingResult] = useState(false)
@@ -110,7 +112,12 @@ function WorkspaceContent({
 
       {page === 'nova' && <ModulePreview onAction={() => navigate('setup')} />}
 
-      {page === 'resume' && <ResumeAnalyzer onPractice={(report) => {
+      {page === 'resume-builder' && <ResumeBuilder onUse={(module, id) => {
+        if (module === 'setup') setInterviewSource({ resume_id: id })
+        else setAnalyzerSource(id)
+        navigate(module)
+      }} />}
+      {page === 'resume' && <ResumeAnalyzer sourceId={analyzerSource} onPractice={(report) => {
         setInterviewSource(report)
         navigate('setup')
       }} />}

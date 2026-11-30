@@ -3,6 +3,8 @@ import { api } from '../../services/api'
 import DataTable from '../common/DataTable'
 import { ErrorMessage } from '../common/Feedback'
 import { PracticeLayout } from './PracticeLayout'
+import InstitutionAcademics from './InstitutionAcademics'
+import { InstitutionRegistration, InstitutionVerification } from './InstitutionRegistration'
 import { formatDate, post, readable, useAction, useResource } from './practiceApi'
 
 const roleNames = { admin: 'Institution administrator', coordinator: 'Placement coordinator', mentor: 'Faculty or mentor', student: 'Student' }
@@ -18,13 +20,14 @@ function GroupFields() {
   </>
 }
 
-function Institution({ institution, startAssignment }) {
+function Institution({ institution, startAssignment, refreshInstitutions }) {
   const workspace = useResource('/college/' + institution.id)
   const action = useAction()
   const [kind, setKind] = useState('assessment')
   const [status, setStatus] = useState('')
   const data = workspace.value
   const path = '/college/' + institution.id
+  const unverified = institution.trust_status === 'unverified'
 
   function send(event, suffix, getPayload, message) {
     event.preventDefault()
@@ -44,14 +47,21 @@ function Institution({ institution, startAssignment }) {
       {action.error && <ErrorMessage message={action.error} />}
       {status && <p role="status" className="status-message success">{status}</p>}
       {!data && !workspace.error && <p role="status">Loading institution…</p>}
+      {unverified && institution.role === 'admin' && <InstitutionVerification institutionId={institution.id} onVerified={() => {
+        refreshInstitutions()
+        workspace.refresh()
+      }} />}
       {data && <>
         <section className="practice-panel practice-stack">
           <div className="practice-row"><h2>{data.name}</h2><span className="badge info">{roleNames[data.role]}</span></div>
+          {institution.trust_status === 'domain-verified' && <p className="muted">Domain verified</p>}
+          {unverified && <p className="muted">Unverified institution</p>}
           {data.department && <p>Department · {data.department}</p>}
           {data.batch && <p>Batch · {data.batch}</p>}
           <nav className="section-shortcuts" aria-label="Institution sections">
             <a href="#college-assignments">Assignments</a>
-            {data.role === 'admin' && <a href="#college-invitations">Manage invitations</a>}
+            {data.role === 'admin' && <a href="#college-academics">Academic groups</a>}
+            {data.role === 'admin' && !unverified && <a href="#college-invitations">Manage invitations</a>}
             {data.role === 'coordinator' && <a href="#college-publish">Publish an assignment</a>}
             {['admin','coordinator'].includes(data.role) && <a href="#college-announce">Post an announcement</a>}
           </nav>
@@ -61,6 +71,7 @@ function Institution({ institution, startAssignment }) {
             <div className="practice-row"><h4>{item.title}</h4><span>{formatDate(item.created_at)}</span></div><p>{item.message}</p>
           </article>)}
         </section>
+        {data.role === 'admin' && <InstitutionAcademics institutionId={institution.id} />}
         <section className="practice-panel practice-stack institution-assignments" id="college-assignments">
           <h2>Preparation assignments</h2>
           {data.assignments.length === 0 && <p className="muted">No assignments for your workspace yet.</p>}
@@ -86,7 +97,7 @@ function Institution({ institution, startAssignment }) {
               : <p className="muted">Completion totals appear for groups of at least three students.</p>)}
           </article>)}
         </section>
-        {data.role === 'admin' && <section id="college-invitations" className="practice-panel practice-stack">
+        {data.role === 'admin' && !unverified && <section id="college-invitations" className="practice-panel practice-stack">
           <h2>Institution invitations</h2>
           <p>Invite a student or staff member using the email on their Drishya account. Invitations appear in their College Workspace.</p>
           <form className="practice-form" onSubmit={(event) => send(event, '/invitations', (form) => ({
@@ -163,6 +174,7 @@ export default function CollegeWorkspace({ startAssignment }) {
           })}>Accept invitation</button>
         </div>)}
       </section>}
+      {colleges.value && <InstitutionRegistration onCreated={(id) => { setSelected(id); colleges.refresh() }} />}
       {colleges.value && !institution && <section className="practice-panel">
         <h2>Your institution workspace</h2><p className="muted">An institution admin can invite you using the email on your Drishya account.</p>
       </section>}
@@ -172,7 +184,7 @@ export default function CollegeWorkspace({ startAssignment }) {
             {colleges.value.institutions.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
         </label>}
-        <Institution key={institution.id} institution={institution} startAssignment={startAssignment} />
+        <Institution key={institution.id} institution={institution} startAssignment={startAssignment} refreshInstitutions={colleges.refresh} />
       </>}
     </PracticeLayout>
   )

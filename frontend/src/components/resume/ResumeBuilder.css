@@ -1,0 +1,24 @@
+.resume-builder .builder-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: var(--s4); }
+.builder-editor, .builder-preview { display: grid; min-width: 0; gap: var(--s3); }
+.builder-preview { grid-template-columns: minmax(0, 1fr); position: sticky; top: var(--s4); background: var(--surface-secondary); border: 1px solid var(--border); padding: var(--s3); border-radius: var(--r3); }
+.builder-toolbar, .builder-library-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--s3); }
+.builder-library-row { border-top: 1px solid var(--border); margin-top: var(--s3); padding-top: var(--s3); overflow-wrap: anywhere; }
+.builder-library-row p { margin: 0; }
+.builder-details > summary { cursor: pointer; font-weight: 650; font-size: 1.05rem; }
+.builder-details > :not(summary) { margin-top: var(--s3); }
+.builder-entry, .builder-link { border-top: 1px solid var(--border); padding-top: var(--s3); }
+.builder-writing, .builder-import, .builder-report { background: var(--surface-secondary); border: 1px solid var(--border); border-radius: var(--r2); padding: var(--s3); }
+.builder-writing summary, .builder-import summary { cursor: pointer; font-weight: 630; }
+.builder-checkbox { display: flex; align-items: center; gap: var(--s2); }
+.builder-checkbox input { accent-color: var(--accent-ink); }
+.builder-import p, .builder-job-description { white-space: pre-wrap; overflow-wrap: anywhere; }
+.builder-bullet { display: flex; align-items: end; gap: var(--s2); }
+.builder-bullet label { flex: 1; }
+.resume-builder .builder-mobile-toggle { display: none; }
+@media (max-width: 1100px) {
+  .resume-builder .builder-grid { grid-template-columns: minmax(0, 1fr); }
+  .resume-builder .builder-mobile-toggle { display: flex; }
+  .builder-preview { position: static; }
+  .builder-grid[data-preview="false"] .builder-preview,
+  .builder-grid[data-preview="true"] .builder-editor { display: none; }
+}
