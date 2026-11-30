@@ -4,6 +4,7 @@ import {
   BrainCircuit,
   MessageSquare,
   FileSearch,
+  FilePenLine,
   Code2,
   Target,
   BookOpen,
@@ -24,6 +25,7 @@ export const navigation = [
   {
     label: 'PREPARATION',
     items: [
+      { id: 'resume-builder', label: 'Resume Builder', icon: FilePenLine },
       { id: 'resume', label: 'Resume Analyzer', icon: FileSearch },
       { id: 'coding', label: 'Coding Arena', icon: Code2 },
       { id: 'assessments', label: 'Assessments', icon: Target },

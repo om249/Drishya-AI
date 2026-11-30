@@ -38,6 +38,7 @@ function useWorkspace(signed, setSigned) {
   }
 
   function navigate(destination) {
+    if (destination !== page && !window.dispatchEvent(new Event('drishya:before-navigate', { cancelable: true }))) return
     setPage(destination)
     setSidebarOpen(false)
 
@@ -65,6 +66,7 @@ function useWorkspace(signed, setSigned) {
   }, [setSigned])
 
   async function logout() {
+    if (!window.dispatchEvent(new Event('drishya:before-navigate', { cancelable: true }))) return
     try {
       await api('/auth/logout', { method: 'POST', signal: AbortSignal.timeout(3500) })
     } catch {

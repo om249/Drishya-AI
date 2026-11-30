@@ -13,6 +13,7 @@
 .practice-panel a { text-decoration: underline; }
 .practice-panel ul:not(.activity-rows):not(.chart-bars) { list-style: disc; padding-inline-start: 1.3rem; }
 .practice-panel ul li + li { margin-top: .25rem; }
+.institution-dns { overflow-wrap: anywhere; }
 .practice-form, .setup-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s4); align-items: start; }
 .span-all, .setup-full-width { grid-column: 1/-1; }
 .practice-form .primary-btn, .practice-form .secondary-btn { justify-self: start; }
