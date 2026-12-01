@@ -20,3 +20,6 @@ Thumbs.db
 
 .pytest_cache/
 private_uploads/
+
+PROJECT_STATUS.md
+PHASE_1_CHANGES.md
