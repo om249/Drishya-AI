@@ -47,6 +47,10 @@ Open `http://localhost:5173`. Vite forwards same-origin requests under `/api` to
 
 Free AI quotas and supported models vary by provider. Select a structured-output model available through your provider account. If all providers are unavailable, AI operations return a retriable error. Curated quizzes, roadmaps, coding drafts, applications and college administration remain available. For email failures, check the relay’s authorized sender, STARTTLS port, and authentication settings.
 
+## Nova Live
+
+Open **Mock Interviews** and choose **Nova Voice** or **Nova Video** to test devices, set up the interviewer, and optionally record practice in your browser. See the [Nova Live guide](docs/NOVA_LIVE.md).
+
 ## Resume Builder
 
 Open **Resume Builder** under Preparation. Create a standard draft, target a job description or review an existing resume import. Use **Save version** for checkpoints, **Download DOCX** for an editable document, and **Print / Save PDF** for browser PDF output. See the [Resume Builder guide](docs/RESUME_BUILDER.md).

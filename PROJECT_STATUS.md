@@ -1,6 +1,16 @@
 # Drishya project status
 
-Updated 30 November 2026.
+Updated 1 December 2026.
+
+## Batch 10 · Nova Live
+
+Implemented the responsive voice/video stage with an original Canvas 2D core and Web Audio microphone meter. Browser speech synthesis, explicit interruption, device checks, dictation consent, interim captions, manual submission and optional silence-based submission share the existing interview session, provider and evaluation infrastructure. Video has three selectable layouts. The existing written interview retains its text workflow.
+
+Implemented five interviewer personalities, cached per-question clarification, and owner-only transcripts. MediaRecorder captures candidate audio for voice and candidate camera plus microphone for video. Explicit consent starts local IndexedDB recording. Users can pause, resume, save, download, rename or delete recordings. Replay includes playable media, chapter links, transcript search and TXT export. Local speech measurements report estimated pace, recognized fillers and pauses when dictation supplies timing.
+
+Revisions through `20261201_19` are applied to the configured local PostgreSQL database and to an isolated test database. Alembic found no pending schema differences. All 28 backend tests passed on SQLite and PostgreSQL. The frontend lint and production build passed. Chrome exercised the virtual microphone and camera, dynamic stage, layout and focus switching, preference recovery on reload, mobile dark mode, interruption, simulated dictation and auto-submission, local audio and video playback, video chapter seeking, a WebM download link, recording deletion and written-mode fallback.
+
+Remaining work includes isolated Nova audio capture, optional composite footage, true background segmentation, broader localization, live-provider and cross-browser device validation, richer transcript export and timing, and transcript or recording management across devices. Recordings are local-only. See [Nova Live architecture and browser requirements](docs/NOVA_LIVE.md).
 
 ## Batch 8 and Batch 9
 
