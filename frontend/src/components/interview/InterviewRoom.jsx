@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import InterviewMedia from './InterviewMedia'
+import NovaLiveRoom from './NovaLiveRoom'
 import {
   CheckCircle2,
   Clock3,
@@ -17,6 +17,7 @@ export default function InterviewRoom({ session, onComplete, onCancel }) {
   const [evaluation, setEvaluation] = useState(session.evaluation || null)
   const [turns, setTurns] = useState(session.turns || [])
   const endDialog = useRef(null)
+  const operation = useRef(false)
   const [now, setNow] = useState(Date.now)
 
   useEffect(() => {
@@ -39,11 +40,9 @@ export default function InterviewRoom({ session, onComplete, onCancel }) {
     100
   )
 
-  async function submitAnswer(e) {
-    e.preventDefault()
-
-    if (!answer.trim()) return
-
+  async function submitAnswer(text) {
+    if (!text.trim() || operation.current) return false
+    operation.current = true
     setBusy(true)
     setError('')
 
@@ -54,21 +53,26 @@ export default function InterviewRoom({ session, onComplete, onCancel }) {
           method: 'POST',
           body: JSON.stringify({
             question_id: question.id,
-            answer_text: answer.trim(),
+            answer_text: text.trim(),
           }),
         }
       )
 
       setEvaluation(result)
-      setTurns((items) => [...items.filter((item) => item.question.id !== question.id), { question, evaluation: result }])
+      setTurns((items) => [...items.filter((item) => item.question.id !== question.id), { question, evaluation: result, answer_text: text.trim() }])
+      return true
     } catch (error) {
       setError(error.message)
     } finally {
+      operation.current = false
       setBusy(false)
     }
+    return false
   }
 
   async function nextQuestion() {
+    if (operation.current) return null
+    operation.current = true
     setBusy(true)
     setError('')
 
@@ -81,14 +85,19 @@ export default function InterviewRoom({ session, onComplete, onCancel }) {
       setQuestion(next)
       setAnswer('')
       setEvaluation(null)
+      return next
     } catch (error) {
       setError(error.message)
     } finally {
+      operation.current = false
       setBusy(false)
     }
+    return null
   }
 
-  async function finishInterview() {
+  async function finishInterview(beforeNavigation) {
+    if (operation.current) return false
+    operation.current = true
     setBusy(true)
     setError('')
 
@@ -99,14 +108,22 @@ export default function InterviewRoom({ session, onComplete, onCancel }) {
         { method: 'POST' }
       )
 
+      await beforeNavigation?.()
       if (hasAnswers) onComplete({ ...result, turns })
       else onCancel()
+      return true
     } catch (error) {
       setError(error.message)
     } finally {
+      operation.current = false
       setBusy(false)
     }
+    return false
   }
+
+  if (['voice', 'video'].includes(session.interview.mode)) return <NovaLiveRoom session={session}
+    question={question} evaluation={evaluation} busy={busy} error={error} elapsed={timerLabel} hasAnswers={hasAnswers}
+    onSubmit={submitAnswer} onNext={nextQuestion} onFinish={finishInterview} />
 
   return (
     <div className="page-content interview-page" data-mode={session.interview.mode || "written"}>
@@ -166,15 +183,6 @@ export default function InterviewRoom({ session, onComplete, onCancel }) {
             </details>
           )}
 
-            {session.interview.mode === 'video' && (
-              <InterviewMedia
-                mode={session.interview.mode}
-                busy={busy}
-                question={question.question_text}
-                onTranscript={(text) => setAnswer((value) => (value ? value + ' ' + text.trim() : text.trim()).slice(0, 10000))}
-                canAnswer={!evaluation && !busy}
-              />
-            )}
 
           {(!session.interview.mode || session.interview.mode === 'written') && <p className="nova-status" data-active={busy} role="status">
             <i />{busy ? 'Nova is working on your response' : evaluation ? 'Feedback ready' : 'Ready for your answer'}
@@ -202,18 +210,9 @@ export default function InterviewRoom({ session, onComplete, onCancel }) {
 
             <h2>{question.question_text}</h2>
 
-            {session.interview.mode === 'voice' && (
-              <InterviewMedia
-                mode={session.interview.mode}
-                busy={busy}
-                question={question.question_text}
-                onTranscript={(text) => setAnswer((value) => (value ? value + ' ' + text.trim() : text.trim()).slice(0, 10000))}
-                canAnswer={!evaluation && !busy}
-              />
-            )}
 
             {!evaluation ? (
-              <form onSubmit={submitAnswer}>
+              <form onSubmit={(event) => { event.preventDefault(); void submitAnswer(answer) }}>
                 <textarea
                   value={answer}
                   onChange={(e) => setAnswer(e.target.value)}

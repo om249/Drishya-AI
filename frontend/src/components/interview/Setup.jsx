@@ -14,9 +14,14 @@ import { api } from '../../services/api'
 import { Field } from '../common/FormFields'
 import { NovaMark } from '../common/Brand'
 import { ErrorMessage } from '../common/Feedback'
+import LiveDeviceCheck from './LiveDeviceCheck'
+import { liveDefaults, loadSessionPreferences } from './liveDevices'
+import InterviewArchive from './InterviewArchive'
 
 export default function Setup({ onStarted, onBack, source }) {
   const [error, setError] = useState('')
+  const [mode, setMode] = useState('written')
+  const [preferences, setPreferences] = useState(liveDefaults)
   const [busy, setBusy] = useState(false)
 
   const pending = useRef(null)
@@ -40,19 +45,19 @@ export default function Setup({ onStarted, onBack, source }) {
     return () => controller.abort()
   }, [])
 
-  async function enter(interview) {
+  async function enter(interview, resuming = false) {
     if (interview.status === 'created') {
       await api('/interviews/' + interview.id + '/start', { method: 'POST' })
     }
     const state = await api('/interviews/' + interview.id + '/state')
-    onStarted({ interview: state.interview, ...state.turns.at(-1), turns: state.turns })
+    onStarted({ interview: state.interview, ...state.turns.at(-1), turns: state.turns, livePreferences: resuming ? loadSessionPreferences(interview.id) : preferences })
   }
 
   async function resume(interview) {
     setBusy(true)
     setError('')
     try {
-      await enter(interview)
+      await enter(interview, true)
     } catch (err) {
       setError(err.message)
     } finally {
@@ -71,6 +76,7 @@ export default function Setup({ onStarted, onBack, source }) {
       const body = JSON.stringify({
           type: form.get('type'),
           mode: form.get('mode'),
+          personality: form.get('personality') || 'professional',
           resume_id: Number(form.get('resume_id')) || null,
           job_description_id: Number(form.get('job_description_id')) || null,
           role: form.get('role'),
@@ -142,12 +148,19 @@ export default function Setup({ onStarted, onBack, source }) {
         <div className="setup-grid">
           <label className="field-label">
             Interview mode
-            <select name="mode" className="field-input">
-              <option value="written">Written</option>
-              <option value="voice">Voice</option>
-              <option value="video">Video</option>
+            <select name="mode" className="field-input" value={mode} onChange={(event) => setMode(event.target.value)}>
+              <option value="written">Nova Written</option>
+              <option value="voice">Nova Voice</option>
+              <option value="video">Nova Video</option>
             </select>
           </label>
+          {mode !== 'written' && <label className="field-label">Interviewer personality
+            <select name="personality" className="field-input">
+              <option value="professional">Professional</option><option value="technical">Technical Expert</option>
+              <option value="hr">HR Interviewer</option><option value="mentor">Friendly Mentor</option>
+              <option value="challenging">Challenging Interviewer</option>
+            </select>
+          </label>}
           <div>
             <label className="field-label">
               Interview type
@@ -274,6 +287,8 @@ export default function Setup({ onStarted, onBack, source }) {
           </label>
         </div>
 
+        {mode !== 'written' && <LiveDeviceCheck mode={mode} preferences={preferences} change={setPreferences} />}
+
         <div className="interview-preview">
           <div className="preview-icon">
             <NovaMark />
@@ -306,6 +321,7 @@ export default function Setup({ onStarted, onBack, source }) {
           )}
         </button>
       </form>
+      <InterviewArchive interviews={interviews} />
     </div>
   )
 }

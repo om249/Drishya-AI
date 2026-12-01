@@ -1,5 +1,6 @@
 import { CheckCircle2, RotateCcw } from 'lucide-react'
 import ScoreChart from '../common/ScoreChart'
+import InterviewArchive from './InterviewArchive'
 
 const metrics = [
   ['technical_accuracy', 'Technical accuracy', 'blue'],
@@ -55,6 +56,7 @@ export default function Results({ result, onDashboard, onRetry }) {
         </div>
       </details>)}
     </section>}
+    <InterviewArchive current={result} turns={result.turns} />
     <div className="workspace-actions">
       <button type="button" onClick={onRetry} className="primary-btn"><RotateCcw size={16} aria-hidden="true" />Practice again</button>
       <button type="button" onClick={onDashboard} className="secondary-btn">Back to overview</button>

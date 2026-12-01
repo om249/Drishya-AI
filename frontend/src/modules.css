@@ -117,31 +117,6 @@
 .interview-confirm { display: none; }
 .interview-confirm[open] { display: grid; gap: var(--s3); padding: var(--s5); }
 .interview-confirm p { color: var(--text-secondary); }
-.interview-media { display: grid; min-width: 0; gap: var(--s3); background: var(--surface-secondary); padding: var(--s3); border: 1px solid var(--border); border-radius: var(--r2); }
-.interview-media > p { color: var(--text-secondary); font-size: .82rem; }
-.interview-media > button { justify-self: start; }
-.interview-media video { display: block; width: 100%; max-height: 19rem; object-fit: contain; border-radius: var(--r1); background: var(--code-bg); }
-.interview-media audio { width: min(100%, 26rem); }
-.camera-stage { display: grid; min-height: 11rem; place-items: center; border: 1px solid var(--border); background: var(--elevated); border-radius: var(--r2); overflow: hidden; }
-.camera-placeholder { display: grid; justify-items: center; gap: var(--s2); padding: var(--s4); color: var(--text-secondary); }
-.media-consent { display: flex; align-items: center; gap: var(--s2); min-height: 2rem; font-size: .875rem; }
- .audio-level {
-  display: block;
-  width: 5rem;
-  height: .4rem;
-  overflow: hidden;
-  border-radius: 1rem;
-  background: var(--border-strong);
-}
-.audio-level i {
-  display: block;
-  width: 100%;
-  height: 100%;
-  background: var(--brand);
-  transform: scaleX(var(--audio-level, 0));
-  transform-origin: left;
-  transition: transform 100ms ease-out;
-}
 .toggle-switch {
   appearance: none;
   width: 2rem !important;
