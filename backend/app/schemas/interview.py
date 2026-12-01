@@ -9,6 +9,7 @@ from app.schemas.question import QuestionResponse
 InterviewType = Literal["technical", "hr", "aptitude", "coding"]
 Difficulty = Literal["beginner", "intermediate", "advanced"]
 InterviewMode = Literal["written", "voice", "video"]
+InterviewPersonality = Literal["professional", "technical", "hr", "mentor", "challenging"]
 
 ExperienceLevel = Literal[
     "fresher",
@@ -22,6 +23,7 @@ class InterviewCreate(BaseModel):
     client_request_id: UUID | None = None
     type: InterviewType
     mode: InterviewMode = "written"
+    personality: InterviewPersonality = "professional"
     resume_id: int | None = Field(default=None, gt=0)
     job_description_id: int | None = Field(default=None, gt=0)
     role: str = Field(min_length=2, max_length=100)
@@ -55,6 +57,7 @@ class InterviewResponse(BaseModel):
 
     id: int
     mode: InterviewMode
+    personality: InterviewPersonality = "professional"
     resume_id: int | None
     job_description_id: int | None
     type: InterviewType
@@ -78,6 +81,7 @@ class InterviewResponse(BaseModel):
 class InterviewTurn(BaseModel):
     question: QuestionResponse
     evaluation: AnswerResponse | None = None
+    answer_text: str | None = None
 
 
 class InterviewState(BaseModel):

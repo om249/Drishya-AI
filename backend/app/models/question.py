@@ -13,6 +13,7 @@ class Question(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     interview_id: Mapped[int] = mapped_column(ForeignKey("interviews.id", ondelete="CASCADE"), index=True)
     question_text: Mapped[str] = mapped_column(Text, nullable=False)
+    clarification: Mapped[str | None] = mapped_column(Text)
     question_type: Mapped[str] = mapped_column(String(50), nullable=False)
     difficulty: Mapped[str] = mapped_column(String(30), nullable=False)
     sequence_number: Mapped[int] = mapped_column(Integer, nullable=False)

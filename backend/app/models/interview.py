@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func, text
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base
@@ -10,6 +10,7 @@ class Interview(Base):
     __tablename__ = "interviews"
     __table_args__ = (
         UniqueConstraint("user_id", "client_request_id", name="uq_interview_user_request"),
+        CheckConstraint("personality IN ('professional', 'technical', 'hr', 'mentor', 'challenging')", name="ck_interview_personality"),
         Index("ix_interviews_user_status_completed", "user_id", "status", "completed_at"),
     )
 
@@ -27,6 +28,7 @@ class Interview(Base):
     difficulty: Mapped[str] = mapped_column(String(30), nullable=False)
     client_request_id: Mapped[str | None] = mapped_column(String(36))
     mode: Mapped[str] = mapped_column(String(10), server_default="written", default="written")
+    personality: Mapped[str] = mapped_column(String(24), server_default="professional", default="professional")
     resume_id: Mapped[int | None] = mapped_column(ForeignKey("resume_profiles.id", ondelete="SET NULL"), index=True)
     job_description_id: Mapped[int | None] = mapped_column(ForeignKey("job_descriptions.id", ondelete="SET NULL"), index=True)
 

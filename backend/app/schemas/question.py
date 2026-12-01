@@ -8,6 +8,7 @@ class QuestionResponse(BaseModel):
 
     id: int
     question_text: str
+    clarification: str | None = None
     question_type: str
     difficulty: str
     sequence_number: int

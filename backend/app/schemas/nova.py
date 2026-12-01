@@ -6,6 +6,10 @@ class GeneratedQuestion(BaseModel):
     question_type: str = Field(min_length=2, max_length=50)
 
 
+class Clarification(BaseModel):
+    text: str = Field(min_length=8, max_length=500)
+
+
 class Evaluation(BaseModel):
     score: int = Field(ge=0, le=10)
     technical_accuracy: int = Field(ge=0, le=10)

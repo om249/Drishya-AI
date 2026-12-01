@@ -17,6 +17,7 @@ from app.models.question import Question
 from app.models.resume import ResumeProfile
 from app.schemas.answer import AnswerResponse, AnswerSubmit
 from app.schemas.interview import InterviewCreate, InterviewResponse, InterviewState, InterviewTurn
+from app.schemas.nova import Clarification
 from app.schemas.question import QuestionResponse
 from app.services.interview.service import InterviewService
 from app.services.email import send_interview_summary
@@ -285,8 +286,33 @@ def get_interview_state(interview_id: int, current_user: CurrentUser, db: DbSess
     )
     turns = {}
     for question, answer in rows:
-        turns.setdefault(question.id, InterviewTurn(question=question, evaluation=answer))
+        turns.setdefault(question.id, InterviewTurn(
+            question=question, evaluation=answer, answer_text=answer.answer_text if answer else None,
+        ))
     return InterviewState(interview=interview, turns=list(turns.values()))
+
+
+@router.post("/{interview_id}/questions/{question_id}/clarification", response_model=Clarification)
+def clarify_question(interview_id: int, question_id: int, current_user: CurrentUser, db: DbSession) -> Clarification:
+    interview = get_owned_interview(interview_id, current_user.id, db, lock=True)
+    question = db.scalar(select(Question).where(Question.id == question_id, Question.interview_id == interview.id))
+    if question is None:
+        raise HTTPException(404, "Question not found.")
+    if question.clarification:
+        return Clarification(text=question.clarification)
+    current = db.scalar(select(Question.id).where(Question.interview_id == interview.id).order_by(
+        Question.sequence_number.desc(),
+    ).limit(1))
+    if interview.status != "in_progress" or interview.mode == "written" or current != question.id:
+        raise HTTPException(409, "Only a current Nova Live question can be clarified.")
+    try:
+        result = interview_service.clarify_question(question.question_text)
+    except Exception as error:
+        logger.warning("Interview clarification failed (%s)", type(error).__name__)
+        raise HTTPException(503, "Nova could not clarify the question. You can repeat the original.") from error
+    question.clarification = result.text
+    db.commit()
+    return result
 
 
 @router.post("/{interview_id}/start", response_model=QuestionResponse)
