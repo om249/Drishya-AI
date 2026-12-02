@@ -1,3 +1,4 @@
+# Main file for the Drishya API backend. This file defines the FastAPI application, sets up middleware, exception handlers, and includes various API routes.
 import logging
 
 from fastapi import Depends, FastAPI, HTTPException, Request
