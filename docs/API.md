@@ -1,3 +1,4 @@
+<!--details of API used in Drishya -->
 # Drishya API
 
 Interactive OpenAPI documentation is available at `/docs`. Protected routes under `/api` accept the bearer token from `POST /api/auth/login`. Use JSON bodies except for multipart document uploads.
