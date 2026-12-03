@@ -1,0 +1,76 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [master, main, develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: drishya_test
+          POSTGRES_PASSWORD: test-only-password
+          POSTGRES_DB: drishya_test_ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U drishya_test -d drishya_test_ci"
+          --health-interval 5s --health-timeout 4s --health-retries 12
+    env:
+      DATABASE_URL: postgresql+psycopg://drishya_test:test-only-password@127.0.0.1:5432/drishya_test_ci
+      DRISHYA_TEST_DATABASE_URL: postgresql+psycopg://drishya_test:test-only-password@127.0.0.1:5432/drishya_test_ci
+      SECRET_KEY: ci-test-only-development-key-with-sufficient-length
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - run: python -m pip install -r requirements.txt -r requirements-dev.txt
+      - run: python -m pip check
+      - run: python -m alembic upgrade head
+      - run: python -m alembic check
+      - run: python -m pytest -q -p no:cacheprovider
+      - name: Dependency advisory check
+        run: |
+          python -m pip install pip-audit
+          python -m pip_audit
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build
+      - run: npm audit --omit=dev --audit-level=high
+      - name: Build dependency advisory report
+        continue-on-error: true
+        run: npm audit --audit-level=high
