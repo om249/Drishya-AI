@@ -25,7 +25,7 @@ def create_access_token(subject: str, expires_delta: timedelta | None = None, *,
     expires_at = datetime.now(timezone.utc) + (
         expires_delta or timedelta(minutes=settings.access_token_expire_minutes)
     )
-    return jwt.encode({"sub": subject, "exp": expires_at, "av": auth_version, "jti": uuid4().hex}, settings.secret_key, algorithm=ALGORITHM)
+    return jwt.encode({"sub": subject, "exp": expires_at, "av": auth_version, "jti": uuid4().hex}, settings.secret_key.get_secret_value(), algorithm=ALGORITHM)
 
 
 def token_digest(token: str) -> str:

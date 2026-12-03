@@ -7,6 +7,7 @@ from app.models.college import (
 from app.models.email_verification import EmailVerification
 from app.models.interview import Interview
 from app.models.job_description import JobDescription
+from app.models.platform import PlatformAudit, PlatformFeedback, PlatformOperator
 from app.models.practice import AssessmentAttempt, CodingSubmission, JobApplication, RoadmapProgress
 from app.models.question import Question
 from app.models.resume import ResumeProfile
@@ -29,6 +30,9 @@ __all__ = [
     "JobApplication",
     "JobDescription",
     "PasswordReset",
+    "PlatformAudit",
+    "PlatformFeedback",
+    "PlatformOperator",
     "Question",
     "ResumeJobMatch",
     "ResumeMatchSnapshot",

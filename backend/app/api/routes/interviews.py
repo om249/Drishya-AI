@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.api.dependencies import CurrentUser
 from app.database.connection import get_db
+from app.core.config import get_settings
 from app.models.answer import Answer
 from app.models.interview import Interview
 from app.models.job_description import JobDescription
@@ -36,6 +37,12 @@ def get_owned_interview(interview_id: int, user_id: int, db: Session, *, lock: b
     if interview is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Interview not found")
     return interview
+
+
+def ensure_mode_available(mode: str) -> None:
+    settings = get_settings()
+    if (mode == "voice" and not settings.nova_voice_enabled) or (mode == "video" and not settings.nova_video_enabled):
+        raise HTTPException(503, "This interview mode is temporarily unavailable.")
 
 
 def owned_source(db: Session, model, source_id: int | None, user_id: int):
@@ -236,6 +243,7 @@ def create_interview(
     existing = existing_interview()
     if existing:
         return existing
+    ensure_mode_available(payload.mode)
     for model, source_id, label in (
         (ResumeProfile, payload.resume_id, "Resume"),
         (JobDescription, payload.job_description_id, "Job description"),
@@ -324,6 +332,7 @@ def start_interview(interview_id: int, current_user: CurrentUser, db: DbSession)
             return question
     if interview.status != "created":
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Interview has already started")
+    ensure_mode_available(interview.mode)
     previous_questions = get_candidate_question_history(interview, db)
     target_difficulty = interview_service.adaptive_difficulty(
     interview.difficulty, get_recent_candidate_scores(interview, db),

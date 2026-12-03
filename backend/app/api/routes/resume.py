@@ -1,6 +1,7 @@
 
 from io import BytesIO
 import logging
+import re
 
 import uuid
 from pathlib import Path
@@ -19,7 +20,7 @@ from fastapi import (
     status,
 )
 from pypdf import PdfReader, apply_configuration
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from typing import Annotated
 
@@ -37,19 +38,17 @@ from app.services.resume.analyzer import ResumeAnalyzer
 
 
 from app.api.dependencies import CurrentUser
+from app.core.config import get_settings
 from app.database.connection import get_db
 from app.models.resume import ResumeProfile
+from app.models.user import User
 from app.schemas.resume import (
     ResumeDetailResponse,
     ResumeResponse,
     ResumeUploadResponse,
 )
 
-RESUME_STORAGE_DIR = (
-    Path(__file__).resolve().parents[3]
-    / "private_uploads"
-    / "resumes"
-)
+RESUME_STORAGE_DIR = get_settings().upload_root
 
 router = APIRouter(prefix="/resumes", tags=["Resumes"])
 
@@ -154,6 +153,19 @@ def owned_file_path(path: Path, user_id: int) -> bool:
     return user_root == root / str(user_id) and path.resolve().is_relative_to(user_root)
 
 
+def resolve_storage_path(stored: str, owner_id: int) -> Path:
+    normalized = stored.replace("\\", "/")
+    path = Path(stored)
+    if re.fullmatch(rf"{owner_id}/[a-f0-9]{{32}}\.(?:pdf|docx)", normalized):
+        return RESUME_STORAGE_DIR / normalized
+    if path.is_absolute() and owned_file_path(path, owner_id):
+        return path
+    legacy = re.search(rf"(?:^|/)private_uploads/resumes/({owner_id}/[a-f0-9]{{32}}\.(?:pdf|docx))$", normalized)
+    if legacy:
+        return RESUME_STORAGE_DIR / legacy.group(1)
+    raise HTTPException(403, "Invalid resume storage location.")
+
+
 def validate_file_signature(
     extension: str,
     file_bytes: bytes,
@@ -230,7 +242,11 @@ async def upload_resume(
         )
 
     
-    user_directory = RESUME_STORAGE_DIR / str(current_user.id)
+    owner_id = current_user.id
+    db.execute(select(User.id).where(User.id == owner_id).with_for_update())
+    if db.scalar(select(func.count(ResumeProfile.id)).where(ResumeProfile.user_id == owner_id)) >= get_settings().resume_upload_limit:
+        raise HTTPException(409, "Your resume upload library is full. Remove an old upload before adding another.")
+    user_directory = RESUME_STORAGE_DIR / str(owner_id)
     safe_filename = f"{uuid.uuid4().hex}{extension}"
     file_path = user_directory / safe_filename
 
@@ -248,7 +264,7 @@ async def upload_resume(
             filename=filename[:255],
             file_type=ALLOWED_EXTENSIONS[extension],
             extracted_text=extracted_text,
-            storage_path=str(file_path),
+            storage_path=f'{owner_id}/{safe_filename}',
         )
 
         db.add(resume)
@@ -265,7 +281,7 @@ async def upload_resume(
             except OSError:
                 logger.warning("Could not remove incomplete resume upload")
 
-        logger.exception("Resume upload storage failed")
+        logger.warning("Resume upload storage failed (%s)", type(error).__name__)
 
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -363,11 +379,10 @@ def delete_resume(
             detail="Resume not found.",
         )
 
-    storage_path = (
-        Path(resume.storage_path)
-        if resume.storage_path
-        else None
-    )
+    try:
+        storage_path = resolve_storage_path(resume.storage_path, current_user.id) if resume.storage_path else None
+    except HTTPException:
+        storage_path = None
 
     db.delete(resume)
     db.commit()
@@ -376,7 +391,7 @@ def delete_resume(
         try:
             storage_path.unlink(missing_ok=True)
         except OSError:
-            logger.exception("Could not delete original resume file")
+            logger.warning("Could not delete original resume file")
 
     return {"message": "Resume deleted successfully."}
 
@@ -400,7 +415,7 @@ def get_resume_file(
             detail="Original resume file not found.",
         )
 
-    file_path = Path(resume.storage_path).resolve()
+    file_path = resolve_storage_path(resume.storage_path, current_user.id).resolve()
 
     if not owned_file_path(file_path, current_user.id):
         raise HTTPException(

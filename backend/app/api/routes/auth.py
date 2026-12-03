@@ -174,7 +174,7 @@ def confirm_reset(payload: ConfirmPasswordReset, db: DbSession):
 @router.post("/logout", status_code=204)
 def logout(current_user: CurrentUser, token: Annotated[str, Depends(bearer_token)], db: DbSession):
     # The authentication dependency already verified the signature and claims.
-    payload = jwt.decode(token, get_settings().secret_key, algorithms=[ALGORITHM], options={"verify_exp": False})
+    payload = jwt.decode(token, get_settings().secret_key.get_secret_value(), algorithms=[ALGORITHM], options={"verify_exp": False})
     expires_at = datetime.fromtimestamp(int(payload["exp"]), timezone.utc)
     db.execute(delete(RevokedSession).where(RevokedSession.expires_at <= datetime.now(timezone.utc)))
     digest = token_digest(token)

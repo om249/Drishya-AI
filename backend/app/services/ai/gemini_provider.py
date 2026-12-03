@@ -1,6 +1,6 @@
 import logging
 from functools import lru_cache
-from threading import Lock
+from threading import BoundedSemaphore, Lock
 from time import monotonic
 from typing import TypeVar
 
@@ -30,6 +30,8 @@ class GeminiProvider:
         self.providers = []
         self.cooldowns: dict[str, float] = {}
         self.lock = Lock()
+        self.capacity = BoundedSemaphore(settings.ai_max_concurrency)
+        self.metrics: dict[str, dict] = {}
         self.model = settings.gemini_model
         if settings.gemini_api_key and self.model:
             self.gemini_client = genai.Client(
@@ -66,16 +68,43 @@ class GeminiProvider:
             raise ValueError("Empty provider response")
         return schema.model_validate_json(response.text)
 
+    def snapshot(self) -> list[dict]:
+        with self.lock:
+            return [
+                {"provider": name, "cooldown": self.cooldowns.get(name, 0) > monotonic(),
+                 **self.metrics.get(name, {"requests": 0, "failures": 0, "quota_errors": 0, "duration_ms": 0})}
+                for name, _ in self.providers
+            ]
+
+    def record_attempt(self, name, started, failed=False, quota=False):
+        with self.lock:
+            stats = self.metrics.setdefault(name, {"requests": 0, "failures": 0, "quota_errors": 0, "duration_ms": 0})
+            stats["requests"] += 1
+            stats["failures"] += int(failed)
+            stats["quota_errors"] += int(quota)
+            stats["duration_ms"] += round((monotonic() - started) * 1000)
+
     def generate_structured(self, prompt: str, schema: type[Response], temperature: float = 0.2) -> Response:
+        if not self.capacity.acquire(blocking=False):
+            raise RuntimeError("Nova is busy. Try again shortly.")
+        try:
+            return self._generate_with_fallback(prompt, schema, temperature)
+        finally:
+            self.capacity.release()
+
+    def _generate_with_fallback(self, prompt: str, schema: type[Response], temperature: float) -> Response:
         for name, generate in self.providers:
             with self.lock:
                 if self.cooldowns.get(name, 0) > monotonic():
                     continue
+            started = monotonic()
             try:
-                result = generate(prompt=prompt, schema=schema, temperature=temperature)
-                return schema.model_validate(result)
+                result = schema.model_validate(generate(prompt=prompt, schema=schema, temperature=temperature))
+                self.record_attempt(name, started)
+                return result
             except Exception as error:
                 status = error.response.status_code if isinstance(error, httpx.HTTPStatusError) else getattr(error, "code", None)
+                self.record_attempt(name, started, failed=True, quota=status in (402, 429))
                 delay = {401: 300, 403: 300, 429: 60, 402: 300}.get(status)
                 if status == 429 and isinstance(error, httpx.HTTPStatusError):
                     retry_after = error.response.headers.get("Retry-After", "")

@@ -1,49 +1,113 @@
+import re
 from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+from urllib.parse import urlsplit
 
-from pydantic import Field, PostgresDsn
+from pydantic import Field, PostgresDsn, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+DEFAULT_RESUME_ROOT = Path(__file__).resolve().parents[2] / "private_uploads" / "resumes"
 
 
 class Settings(BaseSettings):
-    """Application settings loaded from environment variables or backend/.env."""
+    """Load secrets from the process environment or the development env file."""
 
+    app_environment: Literal["development", "staging", "production"] = "development"
+    app_version: str = Field(default="0.11.0", pattern=r"^[0-9A-Za-z][0-9A-Za-z.+-]{0,63}$")
     database_url: PostgresDsn
-    secret_key: str
+    secret_key: SecretStr
+    allowed_hosts: str = ""
+    frontend_origins: str = ""
+    upload_root: Path = DEFAULT_RESUME_ROOT
+    db_pool_size: int = Field(default=4, ge=1, le=32)
+    db_max_overflow: int = Field(default=2, ge=0, le=16)
+    db_pool_timeout: int = Field(default=5, ge=1, le=30)
+    db_connect_timeout: int = Field(default=5, ge=1, le=30)
+    resume_upload_limit: int = Field(default=50, ge=1, le=400)
+    resume_version_limit: int = Field(default=30, ge=5, le=100)
+    access_token_expire_minutes: int = Field(default=1440, ge=5, le=1440)
 
-    # Gemini - Primary AI provider
     gemini_model: str | None = None
     gemini_api_key: str | None = None
-
-    # Groq - First fallback
     groq_api_key: str | None = None
     groq_model: str | None = None
-
-    # OpenRouter - Second fallback
     openrouter_api_key: str | None = None
     openrouter_model: str | None = None
+    ai_max_concurrency: int = Field(default=2, ge=1, le=16)
+    ai_requests_per_minute: int = Field(default=12, ge=1, le=120)
 
-    frontend_origins: str = ""
-    resume_version_limit: int = Field(default=30, ge=5, le=100)
-
-    # Authentication
-    access_token_expire_minutes: int = 60 * 24
-
-    # Email / OTP
     smtp_host: str | None = None
-    smtp_port: int = 587
+    smtp_port: int = Field(default=587, ge=1, le=65535)
     smtp_username: str | None = None
     smtp_password: str | None = None
     smtp_from_email: str | None = None
 
+    nova_voice_enabled: bool = True
+    nova_video_enabled: bool = True
+    nova_recording_enabled: bool = True
+    resume_builder_enabled: bool = True
+    resume_export_enabled: bool = True
+    institution_registration_enabled: bool = True
+    coding_arena_enabled: bool = True
+    ai_recommendations_enabled: bool = True
+    beta_features_enabled: bool = False
+    maintenance_mode: bool = False
+    maintenance_message: str = Field(default="Scheduled maintenance is in progress.", max_length=240)
+
     model_config = SettingsConfigDict(
-        env_file=".env",
-        env_file_encoding="utf-8",
-        case_sensitive=False,
-        extra="ignore",
+        env_file=".env", env_file_encoding="utf-8", case_sensitive=False,
+        extra="ignore", hide_input_in_errors=True,
     )
+
+    @property
+    def deployed(self) -> bool:
+        return self.app_environment != "development"
+
+    @property
+    def hosts(self) -> list[str]:
+        return [host.strip().lower() for host in self.allowed_hosts.split(",") if host.strip()]
+
+    @property
+    def origins(self) -> list[str]:
+        origins = [origin.strip().rstrip("/") for origin in self.frontend_origins.split(",") if origin.strip()]
+        if origins or self.deployed:
+            return origins
+        return ["http://localhost:5173", "http://127.0.0.1:5173"]
+
+    @property
+    def flags(self) -> dict[str, bool]:
+        return {
+            key.removesuffix("_enabled"): getattr(self, key)
+            for key in type(self).model_fields if key.endswith("_enabled")
+        }
+
+    @model_validator(mode="after")
+    def validate_environment(self):
+        for origin in self.origins:
+            parsed = urlsplit(origin)
+            if (parsed.scheme not in ({"https"} if self.deployed else {"http", "https"})
+                    or not parsed.hostname or parsed.username or parsed.password or parsed.path
+                    or "?" in origin or "#" in origin or "*" in origin):
+                raise ValueError("FRONTEND_ORIGINS must contain explicit origins with no paths or wildcards.")
+            parsed.port  # Reject invalid port syntax.
+        if not self.deployed:
+            return self
+        secret = self.secret_key.get_secret_value()
+        if len(secret.encode()) < 32 or len(set(secret)) < 12 or "replace" in secret.lower():
+            raise ValueError("Use a randomly generated SECRET_KEY with at least 32 bytes.")
+        if (
+            not self.hosts
+            or not all(re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]*[a-z0-9])?", host) for host in self.hosts)
+        ):
+            raise ValueError("Set ALLOWED_HOSTS to explicit staging or production hostnames.")
+        if not self.upload_root.is_absolute() or not self.upload_root.is_dir():
+            raise ValueError("UPLOAD_ROOT must be an existing absolute directory for private files.")
+        if self.database_url.scheme != "postgresql+psycopg":
+            raise ValueError("Use the postgresql+psycopg database URL scheme.")
+        return self
 
 
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
-

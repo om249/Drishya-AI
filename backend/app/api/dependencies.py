@@ -31,7 +31,7 @@ def get_current_user(
         headers={"WWW-Authenticate": "Bearer"},
     )
     try:
-        payload = jwt.decode(token, get_settings().secret_key, algorithms=[ALGORITHM], options={"require": ["sub", "exp"]})
+        payload = jwt.decode(token, get_settings().secret_key.get_secret_value(), algorithms=[ALGORITHM], options={"require": ["sub", "exp"]})
         user_id = payload.get("sub")
         if not isinstance(user_id, str):
             raise credentials_error

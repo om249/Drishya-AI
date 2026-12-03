@@ -3,6 +3,9 @@ from time import monotonic
 
 from starlette.responses import JSONResponse
 
+from app.core.config import get_settings
+from app.core.operations import ASYNC_WORK, unavailable
+
 
 class RequestLimits:
     """Bound request bodies and auth traffic per worker."""
@@ -15,22 +18,23 @@ class RequestLimits:
     def __init__(self, app):
         self.app = app
         self.auth_attempts: OrderedDict[str, tuple[float, int]] = OrderedDict()
+        self.expensive_attempts: OrderedDict[str, tuple[float, int]] = OrderedDict()
 
-    def auth_allowed(self, client: str) -> bool:
+    def within_limit(self, attempts_by_client, client: str, limit: int) -> bool:
         now = monotonic()
         earliest = now - self.AUTH_WINDOW
-        while self.auth_attempts and next(iter(self.auth_attempts.values()))[0] <= earliest:
-            self.auth_attempts.popitem(last=False)
-        current = self.auth_attempts.get(client)
+        while attempts_by_client and next(iter(attempts_by_client.values()))[0] <= earliest:
+            attempts_by_client.popitem(last=False)
+        current = attempts_by_client.get(client)
         if current is None:
-            if len(self.auth_attempts) >= self.MAX_CLIENTS:
+            if len(attempts_by_client) >= self.MAX_CLIENTS:
                 return False
-            self.auth_attempts[client] = (now, 1)
+            attempts_by_client[client] = (now, 1)
             return True
         started, attempts = current
-        if attempts >= self.AUTH_LIMIT:
+        if attempts >= limit:
             return False
-        self.auth_attempts[client] = (started, attempts + 1)
+        attempts_by_client[client] = (started, attempts + 1)
         return True
 
     async def __call__(self, scope, receive, send):
@@ -48,13 +52,23 @@ class RequestLimits:
                 ])
             await send(message)
 
-        if (scope["method"] == "POST" and scope["path"].startswith("/api/auth/")
-                and scope["path"] != "/api/auth/logout"):
-            client = (scope.get("client") or ("unknown",))[0]
-            if not self.auth_allowed(client):
-                response = JSONResponse({"detail": "Too many requests. Try again shortly."}, 429, headers={"Retry-After": "60"})
-                await response(scope, receive, secured_send)
-                return
+        settings = get_settings()
+        path, method = scope["path"].rstrip("/"), scope["method"]
+        if (reason := unavailable(path, method, settings)) is not None:
+            response = JSONResponse({"detail": reason}, status_code=503, headers={"Retry-After": "60"})
+            await response(scope, receive, secured_send)
+            return
+
+        client = (scope.get("client") or ("unknown",))[0]
+        auth_attempt = method == "POST" and path.startswith("/api/auth/") and path != "/api/auth/logout"
+        costly_attempt = settings.deployed and method == "POST" and ASYNC_WORK.fullmatch(path)
+        if (
+            (auth_attempt and not self.within_limit(self.auth_attempts, client, self.AUTH_LIMIT))
+            or (costly_attempt and not self.within_limit(self.expensive_attempts, client, settings.ai_requests_per_minute))
+        ):
+            response = JSONResponse({"detail": "Too many requests. Try again shortly."}, 429, headers={"Retry-After": "60"})
+            await response(scope, receive, secured_send)
+            return
 
         if scope["method"] not in {"POST", "PUT", "PATCH"}:
             await self.app(scope, receive, secured_send)
