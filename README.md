@@ -86,9 +86,11 @@ Back up PostgreSQL and private uploads before upgrading a deployed instance. Ins
 ..\venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
 ```
 
-Tests use isolated SQLite fixtures by default. The workflow suite also accepts `DRISHYA_TEST_DATABASE_URL` for a separately migrated PostgreSQL database on localhost with a name beginning with `drishya_test`. SMTP and AI are mocked. From `frontend`, run `npm.cmd run lint` and `npm.cmd run build`. See the [manual checks](PROJECT_STATUS.md#manual-verification) for live-service and browser verification.
+Tests use isolated SQLite fixtures by default. The workflow suite also accepts `DRISHYA_TEST_DATABASE_URL` for a separately migrated PostgreSQL database on localhost with a name beginning with `drishya_test`. SMTP and AI are mocked. From `frontend`, run `npm.cmd run lint` and `npm.cmd run build`. See the [release guide](docs/PRODUCTION.md#release-and-rollback) for live-service and browser verification.
 
 ## Self-hosted deployment
+
+See the [production and release guide](docs/PRODUCTION.md) for container preparation, staging configuration, backups, rollback and launch requirements.
 
 Build and serve `frontend/dist` behind HTTPS. Set `VITE_API_URL=/api` for same-origin hosting and route `/api` to Uvicorn. Run the API under a dedicated service identity. Use a secret store for backend settings and persist `backend/private_uploads/resumes` on private storage restricted to that identity.
 
@@ -101,4 +103,4 @@ Enforce a 6 MiB request limit at the reverse proxy. Configure trusted proxy addr
 - Camera preview and local audio playback stay in the tab. Drishya stores submitted transcripts. Browser dictation may use the browser vendor’s speech service. Users can type answers in every mode. Camera access requires HTTPS or localhost. [Media capture documentation](https://developer.mozilla.org/en-US/docs/Web/API/MediaDevices/getUserMedia)
 - Uploads support text-based PDF and DOCX. Scanned documents require a text-based copy. Word previews run in a restricted frame. [OWASP file upload guidance](https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html)
 - Coding Arena saves code and test cases and offers Nova static review. Execution requires a dedicated, isolated runtime.
-- See the [API guide](docs/API.md), [project status](PROJECT_STATUS.md), and [changelog](CHANGELOG.md).
+- See the [API guide](docs/API.md), [production guide](docs/PRODUCTION.md), and [changelog](CHANGELOG.md).
