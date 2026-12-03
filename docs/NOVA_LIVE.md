@@ -30,4 +30,4 @@ Open **Interview Replay** in Mock Interviews or from interview results to play, 
 
 Apply `python -m alembic upgrade head` from the project's backend environment. Run the backend tests with `python -m pytest -q -p no:cacheprovider`. Run frontend lint and the production build. For manual browser QA, allow and deny device permissions, test natural pacing and interruption with a microphone, verify audio and video replay and chapter seeking, and try a text answer with speech disabled.
 
-Current gaps are listed in [PROJECT_STATUS.md](../PROJECT_STATUS.md).
+Current gaps are listed in [the production guide](PRODUCTION.md#current-product).

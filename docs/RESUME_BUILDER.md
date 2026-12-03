@@ -17,4 +17,4 @@ The editor debounces saves. **Save version** records a checkpoint, and **Version
 
 Apply the additive migration with `python -m alembic upgrade head` from `backend` using the project environment. Start the frontend and backend as described in the [README](../README.md). Nova reuses existing provider settings. Editing, imports, version history and exports work without AI credentials.
 
-See the [API reference](API.md) for endpoints and [project status](../PROJECT_STATUS.md) for unfinished work.
+See the [API reference](API.md) for endpoints and [production guide](PRODUCTION.md#current-product) for unfinished work.

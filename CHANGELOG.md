@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.0 · 2026-12-03
+
+- Added production environment validation, health checks, request IDs, and bounded AI capacity.
+- Added production deployment and backup recipes, PostgreSQL CI checks, release flags, maintenance mode, platform operator metrics, and feedback review.
+- Added distinct operator authorization and audit records in revision `20261203_20`. Resume uploads use portable private paths.
+
 ## 2026-11-29
 
 - Added source-linked written, voice, and video Nova interviews with browser controls, session recovery, safe retries and detailed results.
