@@ -5,9 +5,10 @@ import './index.css'
 import './workspace.css'
 import './modules.css'
 import App from './App.jsx'
+import { PlatformProvider } from './services/PlatformProvider.jsx'
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    <App />
+    <PlatformProvider><App /></PlatformProvider>
   </StrictMode>,
 )

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { api } from '../../services/api'
 import { ErrorMessage } from '../common/Feedback'
+import PlatformSupport from './PlatformSupport'
 import { PracticeLayout } from './PracticeLayout'
 import { useAction, useResource } from './practiceApi'
 
@@ -39,6 +40,7 @@ export default function Account({ theme, setTheme, logout }) {
         <h2>Security</h2>
         <div><button type="button" className="secondary-btn" onClick={() => action.run(logout)} disabled={action.busy}>Sign out</button></div>
       </section>
+      {account.value && <PlatformSupport />}
     </PracticeLayout>
   )
 }

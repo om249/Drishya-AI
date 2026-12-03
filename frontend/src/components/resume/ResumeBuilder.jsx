@@ -4,6 +4,7 @@ import { ErrorMessage } from '../common/Feedback'
 import { PracticeLayout } from '../practice/PracticeLayout'
 import { formatDate, post, put, useAction, useResource } from '../practice/practiceApi'
 import ResumeBuilderPreview from './ResumeBuilderPreview'
+import { usePlatform } from '../../services/platform'
 import { printResume } from './resumeBuilderDocument'
 import ResumeContentEditor from './ResumeContentEditor'
 import './ResumeBuilder.css'
@@ -134,6 +135,8 @@ function CreationForm({ mode, open }) {
 }
 
 function DraftEditor({ initial, back, onUse }) {
+  const platform = usePlatform()
+  const canExport = platform?.features.resume_export !== false
   const path = base + '/' + initial.id
   const [draft, setDraft] = useState(initial)
   const saved = useRef(initial)
@@ -238,10 +241,10 @@ function DraftEditor({ initial, back, onUse }) {
           if (history) setHistory(null)
           else action.run(async () => setHistory(await api(path + '/versions')))
         }}>Version history</button>
-        <button className="secondary-btn" type="button" disabled={action.busy} onClick={() => saveAnd(async () => {
+        <button className="secondary-btn" type="button" disabled={!canExport || action.busy} onClick={() => saveAnd(async () => {
           saveFile(await downloadDocx(draft.id), resumeFileName(draft.title))
         })}>Download DOCX</button>
-        <button className="secondary-btn" type="button" onClick={() => action.run(async () => {
+        <button className="secondary-btn" type="button" disabled={!canExport} onClick={() => action.run(async () => {
           printResume(paperRef.current, draft.title, draft.content.formatting)
         })}>Print / Save PDF</button>
       </div>
@@ -250,7 +253,7 @@ function DraftEditor({ initial, back, onUse }) {
       <h2>Version history</h2>
       {history.map((version) => <div className="builder-library-row" key={version.id}>
         <div><strong>{version.title}</strong><p className="muted">{version.reason} · {formatDate(version.created_at)}</p></div>
-        <div className="workspace-actions"><button type="button" className="secondary-btn" disabled={action.busy}
+        <div className="workspace-actions"><button type="button" className="secondary-btn" disabled={!canExport || action.busy}
           onClick={() => action.run(async () => saveFile(await downloadDocx(draft.id, version.id),
             resumeFileName(version.title + ' v' + version.revision)))}>Download version {version.revision}</button>
         <button type="button" className="secondary-btn" disabled={action.busy || dirty || !!draft.archived_at}
@@ -296,8 +299,8 @@ function DraftEditor({ initial, back, onUse }) {
       <h2>Use this resume</h2>
       <p className="muted">These actions save a copy in your Resume Analyzer library for reports, matching, or interviews.</p>
       <div className="workspace-actions">
-        <button className="secondary-btn" type="button" disabled={action.busy} onClick={() => sendTo('resume')}>Open copy in Resume Analyzer</button>
-        <button className="secondary-btn" type="button" disabled={action.busy} onClick={() => sendTo('setup')}>Practice an interview with a copy</button>
+        <button className="secondary-btn" type="button" disabled={!canExport || action.busy} onClick={() => sendTo('resume')}>Open copy in Resume Analyzer</button>
+        <button className="secondary-btn" type="button" disabled={!canExport || action.busy} onClick={() => sendTo('setup')}>Practice an interview with a copy</button>
         <button className="secondary-btn" type="button" disabled={action.busy} onClick={() => saveAnd(async () => {
           await put(path + '/archive?archived=' + !draft.archived_at, { revision: saved.current.revision })
           back()

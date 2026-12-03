@@ -4,6 +4,7 @@ import DataTable from '../common/DataTable'
 import { ErrorMessage } from '../common/Feedback'
 import { PracticeLayout } from './PracticeLayout'
 import InstitutionAcademics from './InstitutionAcademics'
+import { usePlatform } from '../../services/platform'
 import { InstitutionRegistration, InstitutionVerification } from './InstitutionRegistration'
 import { formatDate, post, readable, useAction, useResource } from './practiceApi'
 
@@ -156,6 +157,7 @@ function Institution({ institution, startAssignment, refreshInstitutions }) {
 
 export default function CollegeWorkspace({ startAssignment }) {
   const colleges = useResource('/college')
+  const platform = usePlatform()
   const action = useAction()
   const [selected, setSelected] = useState('')
   const institution = colleges.value?.institutions.find((item) => item.id === selected) || colleges.value?.institutions[0]
@@ -174,7 +176,7 @@ export default function CollegeWorkspace({ startAssignment }) {
           })}>Accept invitation</button>
         </div>)}
       </section>}
-      {colleges.value && <InstitutionRegistration onCreated={(id) => { setSelected(id); colleges.refresh() }} />}
+      {colleges.value && platform?.features.institution_registration !== false && <InstitutionRegistration onCreated={(id) => { setSelected(id); colleges.refresh() }} />}
       {colleges.value && !institution && <section className="practice-panel">
         <h2>Your institution workspace</h2><p className="muted">An institution admin can invite you using the email on your Drishya account.</p>
       </section>}

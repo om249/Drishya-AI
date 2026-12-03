@@ -4,6 +4,7 @@ import {
   Pause, Play, Radio, Settings2, Square, Volume2,
 } from 'lucide-react'
 import { ErrorMessage } from '../common/Feedback'
+import { usePlatform } from '../../services/platform'
 import { api } from '../../services/api'
 import { useResource } from '../practice/practiceApi'
 import { loadClip, recordFilename, saveSpeechMetric } from './liveArchive'
@@ -39,6 +40,7 @@ export default function NovaLiveRoom({
   session, question, evaluation, busy, error, elapsed, hasAnswers, onSubmit, onNext, onFinish,
 }) {
   const { interview } = session
+  const platform = usePlatform()
   const [preferences, setPreferences] = useState(() => session.livePreferences || loadSessionPreferences(interview.id))
   const [answer, setAnswer] = useState('')
   const [consent, setConsent] = useState(false)
@@ -364,13 +366,14 @@ export default function NovaLiveRoom({
       <details className="live-recording" open={recordingActive || undefined}>
         <summary>Local recording {recorder.state === 'recording' && '· Recording'}{recorder.state === 'paused' && '· Paused'}</summary>
         <p>Record {video ? 'your camera and microphone' : 'your microphone'} in this browser. Nova’s synthesized voice is excluded from the recording feed. Microphone audio may pick up nearby speaker playback. Download or delete your clip from Interview Replay.</p>
+        {platform?.features.nova_recording === false && <p className="muted">New recordings are temporarily unavailable.</p>}
         {!recorder.supported && <p className="muted">Local recording is unavailable in this browser.</p>}
         {account.error && <p className="muted">Recording is unavailable until your account can be verified.</p>}
         <label className="live-checkbox"><input type="checkbox" checked={recordConsent} disabled={recordingActive}
           onChange={(event) => setRecordConsent(event.target.checked)} />I agree to save this recording in this browser.</label>
         <div className="workspace-actions">
           {recorder.state === 'inactive' ? <button type="button" className="secondary-btn"
-            disabled={!owner || !recordConsent || !recorder.supported || !media.streams.mic || micMuted || (video && (!media.streams.camera || cameraHidden))}
+            disabled={!platform?.features.nova_recording || !owner || !recordConsent || !recorder.supported || !media.streams.mic || micMuted || (video && (!media.streams.camera || cameraHidden))}
             onClick={() => recorder.start({ mic: media.streams.mic, camera: media.streams.camera, quality: preferences.quality, question })}>Start recording</button>
             : <>
               <button type="button" className="secondary-btn" disabled={!['paused', 'recording'].includes(recorder.state)}

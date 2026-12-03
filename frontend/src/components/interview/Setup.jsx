@@ -10,6 +10,7 @@ import {
   ListChecks,
 } from 'lucide-react'
 
+import { usePlatform } from '../../services/platform'
 import { api } from '../../services/api'
 import { Field } from '../common/FormFields'
 import { NovaMark } from '../common/Brand'
@@ -20,6 +21,7 @@ import InterviewArchive from './InterviewArchive'
 
 export default function Setup({ onStarted, onBack, source }) {
   const [error, setError] = useState('')
+  const platform = usePlatform()
   const [mode, setMode] = useState('written')
   const [preferences, setPreferences] = useState(liveDefaults)
   const [busy, setBusy] = useState(false)
@@ -150,8 +152,8 @@ export default function Setup({ onStarted, onBack, source }) {
             Interview mode
             <select name="mode" className="field-input" value={mode} onChange={(event) => setMode(event.target.value)}>
               <option value="written">Nova Written</option>
-              <option value="voice">Nova Voice</option>
-              <option value="video">Nova Video</option>
+              <option value="voice" disabled={platform?.features.nova_voice === false}>Nova Voice</option>
+              <option value="video" disabled={platform?.features.nova_video === false}>Nova Video</option>
             </select>
           </label>
           {mode !== 'written' && <label className="field-label">Interviewer personality

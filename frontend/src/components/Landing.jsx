@@ -85,6 +85,6 @@ export default function Landing({ theme, setTheme, onSignIn, onRegister }) {
         <button type="button" className="primary-btn" onClick={onRegister}>Create your account <ArrowUpRight size={17} aria-hidden="true" /></button>
       </section>
     </main>
-    <footer className="public-footer public-shell"><Brand /><span>Interview and career preparation</span><a href="#top">Back to top</a></footer>
+    <footer className="public-footer public-shell"><Brand /><span>Interview and career preparation</span><a href="/status">Platform status</a><a href="#top">Back to top</a></footer>
   </div>
 }

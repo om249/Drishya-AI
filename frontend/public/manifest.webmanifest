@@ -1,0 +1,11 @@
+{
+  "id": "/",
+  "name": "Drishya",
+  "short_name": "Drishya",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f8f5ef",
+  "theme_color": "#a34f2c",
+  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
