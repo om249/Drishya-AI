@@ -40,7 +40,7 @@ export default function Landing({ theme, setTheme, onSignIn, onRegister }) {
           <h1>Make your next<br className="hero-break" /> interview count<span>.</span></h1>
           <p>Practice with Nova, learn from your answers, and build a preparation routine around the roles you want.</p>
           <div className="hero-actions">
-            <button type="button" className="primary-btn" onClick={onRegister}>Start practicing for free</button>
+            <button type="button" className="primary-btn" onClick={onRegister || onSignIn}>{onRegister ? 'Start practicing for free' : 'Sign in'}</button>
             <a className="ghost-btn" href="#nova">Meet Nova</a>
           </div>
         </div>
@@ -82,7 +82,7 @@ export default function Landing({ theme, setTheme, onSignIn, onRegister }) {
 
       <section className="public-shell landing-cta">
         <div><h2>Pick a role and take the first step.</h2><p>Drishya is free to use.</p></div>
-        <button type="button" className="primary-btn" onClick={onRegister}>Create your account <ArrowUpRight size={17} aria-hidden="true" /></button>
+        <button type="button" className="primary-btn" onClick={onRegister || onSignIn}>{onRegister ? 'Create your account' : 'Sign in'} <ArrowUpRight size={17} aria-hidden="true" /></button>
       </section>
     </main>
     <footer className="public-footer public-shell"><Brand /><span>Interview and career preparation</span><a href="/status">Platform status</a><a href="#top">Back to top</a></footer>

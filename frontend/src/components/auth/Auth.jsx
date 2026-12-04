@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowLeft, CheckCircle2 } from 'lucide-react'
+import { usePlatform } from '../../services/platform'
 import { api } from '../../services/api'
 import { ErrorMessage } from '../common/Feedback'
 import { BrandGlyph, NovaMark } from '../common/Brand'
@@ -27,6 +28,7 @@ function AuthLayout({ theme, setTheme, onHome, children }) {
 }
 
 export default function Auth({ done, initialRegister, theme, setTheme, onHome }) {
+  const platform = usePlatform()
   const [register, setRegister] = useState(initialRegister)
   const [email, setEmail] = useState('')
   const [error, setError] = useState('')
@@ -157,7 +159,7 @@ export default function Auth({ done, initialRegister, theme, setTheme, onHome })
   const title = email ? 'Verify your email' : resetting ? 'Reset your password' : register ? 'Create your account' : 'Sign in to Drishya'
   const description = email ? <>Enter the six-digit code sent to <strong>{email}</strong>.</>
     : resetting ? (reset ? <>Enter the code sent to <strong>{reset}</strong>.</> : 'Enter the email associated with your account.')
-      : register ? 'Create a free account to start practicing with Nova.' : 'Continue your interview and career preparation.'
+      : register ? (platform?.registration === 'invite-only' ? 'Use the email address on your staging invitation.' : 'Create a free account to start practicing with Nova.') : 'Continue your interview and career preparation.'
 
   const formRef = useRef(null)
   useEffect(() => {
@@ -195,7 +197,7 @@ export default function Auth({ done, initialRegister, theme, setTheme, onHome })
       </button>
       {email ? <button type="button" onClick={resendVerification} className="text-btn" disabled={busy}>Resend verification code</button>
         : resetting ? <button type="button" className="text-btn" disabled={busy} onClick={() => switchMode(false)}>Back to sign in</button>
-          : <p className="auth-switch">{register ? 'Already have an account?' : 'New to Drishya?'}{' '}
+          : (register || platform?.registration !== 'closed') && <p className="auth-switch">{register ? 'Already have an account?' : 'New to Drishya?'}{' '}
             <button type="button" className="text-btn" disabled={busy} onClick={() => switchMode(!register)}>{register ? 'Sign in' : 'Create an account'}</button>
           </p>}
     </form>
