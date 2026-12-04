@@ -1,5 +1,9 @@
 # Production readiness and release guide
 
+For the public OCI deployment, follow the [Batch 12.2 launch runbook](PUBLIC_PRODUCTION.md).
+
+See [Batch 12.1 staging](STAGING.md) for the current provider recommendation, private Compose overlay and staging approval gates.
+
 Batch 11 prepares Drishya for a restricted staging deployment. Public launch requires a selected host and domain, verified infrastructure and service limits, approved policies, and explicit release authorization. Bookkeeping records and existing user data stay on their current database during local development.
 
 ## Current product

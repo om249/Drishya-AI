@@ -1,5 +1,10 @@
 # Changelog
 
+## Staging preparation · 2026-12-04
+
+- Added a private staging Compose profile, exact-email invitation enforcement and extended deployment smoke coverage.
+- Updated Vite and source-map-js to patched versions.
+
 ## 0.11.0 · 2026-12-03
 
 - Added production environment validation, health checks, request IDs, and bounded AI capacity.
