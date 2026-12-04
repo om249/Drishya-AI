@@ -1,0 +1,25 @@
+{
+	admin off
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 3m
+			idle 2m
+		}
+	}
+}
+
+{$DRISHYA_SITE_ADDRESS} {
+	@launch_gate {
+		not remote_ip {$DRISHYA_OPERATOR_IP:127.0.0.1}
+		expression `{env.DRISHYA_EDGE_ACCESS} != "public"`
+	}
+	handle @launch_gate {
+		header Cache-Control "no-store"
+		header X-Robots-Tag "noindex, nofollow"
+		respond "Drishya is preparing for launch." 503
+	}
+	handle {
+		import /etc/caddy/Caddyfile.site
+	}
+}

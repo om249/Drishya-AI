@@ -1,76 +1,94 @@
 name: Validate deployment candidate
 on:
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
 jobs:
   container-smoke:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+        profile: [staging, production]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - name: Isolate staging settings
+      - name: Isolate candidate settings
         shell: bash
+        env:
+          DRISHYA_SMOKE_PROFILE: ${{ matrix.profile }}
         run: |
-          mkdir -m 700 deploy/secrets
+          mkdir -p -m 700 "deploy/secrets/$DRISHYA_SMOKE_PROFILE"
           umask 077
           python3 - <<'PY'
+          import os
           from pathlib import Path
           from secrets import token_urlsafe
-          root = Path('deploy/secrets')
+          profile = os.environ['DRISHYA_SMOKE_PROFILE']
+          root = Path('deploy/secrets') / profile
           bootstrap, migration, runtime, signing = (token_urlsafe(36) for _ in range(4))
           (root / 'database.env').write_text(
               f'POSTGRES_USER=postgres\nPOSTGRES_DB=drishya\nPOSTGRES_PASSWORD={bootstrap}\n'
               f'DRISHYA_DB_OWNER=drishya_owner\nDRISHYA_DB_OWNER_PASSWORD={migration}\n'
               f'DRISHYA_DB_APP=drishya_app\nDRISHYA_DB_APP_PASSWORD={runtime}\n'
           )
+          access = ('STAGING_INVITED_EMAILS=owner@drishya.example.org,other@drishya.example.org\n'
+                    if profile == 'staging' else 'PUBLIC_REGISTRATION_ENABLED=false\n')
           for name, role, password in [('migration', 'drishya_owner', migration), ('api', 'drishya_app', runtime)]:
               (root / f'{name}.env').write_text(
-                  'APP_ENVIRONMENT=staging\nALLOWED_HOSTS=staging.example.test\n'
+                  f'APP_ENVIRONMENT={profile}\nALLOWED_HOSTS=staging.example.test\n'
+                  f'{access}'
                   f'SECRET_KEY={signing}\nDATABASE_URL=postgresql+psycopg://{role}:{password}@db:5432/drishya\n'
               )
           PY
-          echo 'DRISHYA_SITE_ADDRESS=http://staging.example.test' >> "$GITHUB_ENV"
+          echo 'DRISHYA_SITE_ADDRESS=:8080' >> "$GITHUB_ENV"
+          printf '%s\n' 'services:' '  web:' '    ports: !reset []' > compose.smoke-local.yml
+          echo "COMPOSE_FILE=compose.yml:compose.$DRISHYA_SMOKE_PROFILE.yml:compose.smoke-local.yml" >> "$GITHUB_ENV"
+          echo 'COMPOSE_PROJECT_NAME=drishya-smoke' >> "$GITHUB_ENV"
           echo "RELEASE_TAG=$GITHUB_SHA" >> "$GITHUB_ENV"
       - name: Build and validate edge configuration
         run: |
           docker compose config --quiet
           docker compose build api web
           docker compose run --rm --no-deps web caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
-      - name: Migrate and start staging API
+          docker compose run --rm --no-deps -e DRISHYA_SITE_ADDRESS=example.duckdns.org \
+            web caddy validate --config /etc/caddy/Caddyfile.production --adapter caddyfile
+      - name: Migrate and start the candidate
         run: |
           docker compose up -d db
           docker compose run --rm migrate
-          docker compose up -d --wait --wait-timeout 150 api
-      - name: Check same-origin edge requests on the private network
+          docker compose up -d --wait --wait-timeout 150 api web
+      - name: Verify locked production edge before exercising the app
+        if: matrix.profile == 'production'
         run: |
-          docker compose run --rm --no-deps -d --name drishya-ci-edge --use-aliases web
           docker compose exec -T api python - <<'PY'
-          import json
-          import time
+          from urllib.error import HTTPError
           from urllib.request import Request, urlopen
-          base = 'http://web'
-          headers = {'Host': 'staging.example.test'}
-          for attempt in range(30):
+          for path in ['/', '/api/platform/status']:
               try:
-                  with urlopen(Request(base + '/health/ready', headers=headers), timeout=3) as response:
-                      assert json.load(response)['status'] == 'ready'
-                  break
-              except OSError:
-                  if attempt == 29:
-                      raise
-                  time.sleep(1)
-          with urlopen(Request(base + '/safety-check/deep-link', headers=headers), timeout=3) as response:
-              assert response.headers.get('Content-Security-Policy')
-              assert response.headers.get('X-Robots-Tag') == 'noindex'
-              assert b'<div id="root">' in response.read()
+                  urlopen(Request('http://web:8080' + path, headers={'X-Forwarded-For': '127.0.0.1'}), timeout=10)
+              except HTTPError as error:
+                  assert error.code == 503 and error.headers['Cache-Control'] == 'no-store'
+              else:
+                  raise AssertionError(f'Locked edge allowed {path}')
           PY
+          # No web ports are published on the runner.
+          DRISHYA_EDGE_ACCESS=public docker compose up -d --no-deps --force-recreate web
+      - name: Check restricted edge access and private upload
+        run: docker compose exec -T api python - < deploy/container_smoke.py
+      - name: Check graceful restart and persistence after container replacement
+        run: |
+          docker compose restart api
+          docker compose logs --no-color api | grep -q '"event":"application.stopped"'
+          docker compose up -d --no-deps --force-recreate --wait --wait-timeout 150 api
+          docker compose exec -T api python - persist < deploy/container_smoke.py
       - name: Remove temporary test containers and volumes
         if: always()
         run: |
-          docker rm -f drishya-ci-edge || true
           docker compose down --volumes
