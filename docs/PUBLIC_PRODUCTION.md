@@ -196,8 +196,9 @@ Confirm the VM shape with `nproc` and `free -h`. On **Ubuntu**, keep the edge lo
 umask 077
 set -o pipefail
 bash deploy/sample-production-resources.sh /etc/drishya/production.compose.env 12 | tee capacity-idle.txt
+cohort_start="$(date -Is)"
 bash deploy/sample-production-resources.sh /etc/drishya/production.compose.env 60 | tee capacity-4-active.txt
-dc logs --since=12m --no-color --no-log-prefix api > capacity-api.log
+dc logs --since="$cohort_start" --timestamps --no-color --no-log-prefix api > capacity-4-active-api.log
 ```
 
 From an approved client IP, use synthetic accounts and resumes. Test 1, 2, 4, 6 and 8 active sessions in steps of at least five minutes, with realistic pauses between actions. Repeat the largest passing cohort. Mix dashboard and draft navigation, save and export, and occasional uploads. Check backpressure separately with overlapping document requests. Run Nova turns and provider fallback in a separate pass, keeping combined requests from the same IP within the existing rate limit and tracking provider quotas separately. Idle signed-in sessions are a separate count.

@@ -6,9 +6,9 @@ if [[ $# != 2 || ! "$2" =~ ^[1-9][0-9]{0,2}$ ]] || (( $2 > 120 )); then
     exit 2
 fi
 
-compose_env="$(realpath -e "$1")"
-cd "$(dirname "$0")/.."
 sudo -v
+compose_env="$(sudo realpath -e "$1")"
+cd "$(dirname "$0")/.."
 compose=(sudo docker compose --env-file "$compose_env" -f compose.yml -f compose.production.yml)
 
 for ((sample = 1; sample <= $2; sample++)); do
