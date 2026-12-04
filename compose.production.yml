@@ -26,6 +26,7 @@ services:
     environment:
       DRISHYA_EDGE_ACCESS: ${DRISHYA_EDGE_ACCESS:-locked}
       DRISHYA_OPERATOR_IP: ${DRISHYA_OPERATOR_IP:-127.0.0.1}
+      DRISHYA_ROBOTS: ${DRISHYA_ROBOTS:-noindex, nofollow}
     networks:
       private:
         ipv4_address: 172.29.43.10
