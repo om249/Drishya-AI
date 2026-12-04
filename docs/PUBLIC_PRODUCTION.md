@@ -1,14 +1,14 @@
 # Batch 12.2 · Public production on OCI
 
-The approved production target is one Always Free OCI Ubuntu ARM64 VM serving `https://<chosen-label>.duckdns.org` through Caddy. Public users will use a regular browser after launch approval. The private Tailscale staging profile remains available separately. Start with a fresh database and empty uploads volume.
+The approved initial production target is one Always Free OCI Ubuntu ARM64 VM with **1 OCPU and 6 GB RAM**, serving `https://<chosen-label>.duckdns.org` through Caddy. Public users will use a regular browser after launch approval. The private Tailscale staging profile remains available separately. Start with a fresh database and empty uploads volume.
 
 The repository has two independent launch controls. Keep `DRISHYA_EDGE_ACCESS=locked` so only the operator’s configured public IP reaches the app, and keep `PUBLIC_REGISTRATION_ENABLED=false` so only temporary prelaunch bootstrap addresses can register. Caddy can obtain a certificate on 80/443 while the edge is locked. Change these controls during the approved activation window only.
 
 ## 1. OCI console · create the account and VM
 
-1. Sign up for OCI Free Tier and complete Oracle’s own identity and payment verification. Choose the home region carefully. The proposed A1 allocation uses **2 OCPUs and 12 GB RAM total**, within the documented 1,500 OCPU-hours and 9,000 GB-hours per month. The combined Always Free block storage allowance is 200 GB. Confirm the free labels and your existing resource usage in the console. Keep the account on Free Tier and check the estimate before creating resources. Oracle can reclaim eligible idle instances. [Always Free limits and capacity](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm) · [Account FAQ](https://www.oracle.com/cloud/free/faq/)
+1. Sign up for OCI Free Tier and complete Oracle’s own identity and payment verification. Choose the home region carefully. Running **1 OCPU and 6 GB RAM** for a 31-day month uses up to 744 OCPU-hours and 4,464 GB-hours. The documented tenancy allowances are 1,500 OCPU-hours, 9,000 GB-hours and 200 GB of combined Always Free block storage. Confirm the free labels and the combined usage of all resources in the tenancy. Keep the account on Free Tier and check the estimate before creating resources. Oracle can reclaim eligible idle instances. [Always Free limits and capacity](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm) · [Account FAQ](https://www.oracle.com/cloud/free/faq/)
 2. Create a VCN with a public subnet and internet gateway or select an approved existing one. Allow inbound TCP 22 only from the administrator’s actual public IP as a `/32`. Check **all** effective subnet security lists and NSGs because their allow rules can combine. Remove any broad SSH rule. Add public TCP 80 and 443 only when ready for ACME and operator verification. Leave database, API and Docker management ports unexposed. This setup uses HTTPS over TCP. [OCI security rules](https://docs.oracle.com/en-us/iaas/Content/Network/Concepts/securityrules.htm)
-3. In **Compute → Instances → Create instance**, select an Always Free-eligible Canonical Ubuntu ARM64 image, `VM.Standard.A1.Flex`, two OCPUs and 12 GB. Use an Always Free-eligible boot volume within your allocation, for example 50 GB if supported by the image and shape. Assign the VM a public IPv4 in the chosen subnet. Paste **only** the SSH public key from the next step into OCI. The official x64 runner and Windows machine cannot establish ARM64 runtime compatibility by themselves.
+3. In **Compute → Instances → Create instance**, select an Always Free-eligible Canonical Ubuntu ARM64 image, `VM.Standard.A1.Flex`, one OCPU and 6 GB RAM. Use an Always Free-eligible boot volume within your allocation, for example 50 GB if supported by the image and shape. Assign the VM a public IPv4 in the chosen subnet. Paste **only** the SSH public key from the next step into OCI. The official x64 runner and Windows machine cannot establish ARM64 runtime compatibility by themselves.
 4. If OCI reports **Out of host capacity**, stop provisioning. Eligible availability domains in the same home region may have different capacity. If none is available, the existing approved Linux-host fallback from [Batch 12.1](STAGING.md) can run the same public profile if you authorize it and it has a reachable IP with 80/443. Changing providers or exposing a laptop is a separate decision.
 
 ## 2. Windows PowerShell · generate a key and connect
@@ -134,7 +134,8 @@ nano deploy/secrets/production/api.env
 ```bash
 dc() { sudo docker compose --env-file /etc/drishya/production.compose.env -f compose.yml -f compose.production.yml "$@"; }
 dc config --quiet
-dc build --pull api web
+dc build --pull api
+dc build --pull web
 dc up -d db
 dc run --rm migrate
 dc exec -T db sh -ec 'exec psql -v ON_ERROR_STOP=1 --username="$POSTGRES_USER" --dbname="$POSTGRES_DB"' <<'SQL'
@@ -183,7 +184,29 @@ df -h / /var/lib/docker
 find "$HOME/drishya-backups" -maxdepth 2 -name SHA256SUMS -printf '%TY-%Tm-%Td %TH:%TM %p\n' | sort
 ```
 
-## 8. Ubuntu and an independent recovery machine · encryption and rollback
+## 8. Locked production · measure capacity on OCI
+
+The initial profile uses one Uvicorn worker, 12 slots for synchronous FastAPI work, a four-connection SQLAlchemy pool with one overflow connection, and 20 PostgreSQL client slots. Caddy, the API, and PostgreSQL have memory caps of 256 MiB, 1.5 GiB and 1.5 GiB respectively. The one-off migration container is capped at 768 MiB. PostgreSQL retains autovacuum and uses single-process queries. Container CPU shares govern contention on the one core. Run builds sequentially and schedule migrations and encrypted backups in separate quiet windows. There is no separate background worker service. [Compose resource controls](https://docs.docker.com/reference/compose-file/services/) · [PostgreSQL memory settings](https://www.postgresql.org/docs/18/runtime-config-resource.html)
+
+The API allows one AI provider operation at a time, including fallback, and two concurrent document uploads, imports or DOCX exports combined. Document requests at capacity return HTTP 503 with a short `Retry-After`. Browser print-to-PDF and local Nova recordings stay on the client. Existing file size, privacy, and request-rate checks still apply.
+
+Confirm the VM shape with `nproc` and `free -h`. On **Ubuntu**, keep the edge locked and collect one idle sample file and a separate file for each active cohort. Start the sampler before participants begin. Use one name for each run and keep file permissions private.
+
+```bash
+umask 077
+set -o pipefail
+bash deploy/sample-production-resources.sh /etc/drishya/production.compose.env 12 | tee capacity-idle.txt
+bash deploy/sample-production-resources.sh /etc/drishya/production.compose.env 60 | tee capacity-4-active.txt
+dc logs --since=12m --no-color --no-log-prefix api > capacity-api.log
+```
+
+From an approved client IP, use synthetic accounts and resumes. Test 1, 2, 4, 6 and 8 active sessions in steps of at least five minutes, with realistic pauses between actions. Repeat the largest passing cohort. Mix dashboard and draft navigation, save and export, and occasional uploads. Check backpressure separately with overlapping document requests. Run Nova turns and provider fallback in a separate pass, keeping combined requests from the same IP within the existing rate limit and tracking provider quotas separately. Idle signed-in sessions are a separate count.
+
+Use browser timings and the API's `request.completed` log entries to record the sample count, p50 and p95 latency for ordinary requests, document operations and AI calls separately. Record 429s, 503s, other failures, maximum container memory, minimum host `MemAvailable`, host CPU and swap activity, peak PostgreSQL connections and any restarts or OOM kills. For initial acceptance, use p95 targets of 500 ms for ordinary API requests and 3 seconds for representative document operations, at least 1 GiB of host memory available, average host CPU below 70% during the cohort, and zero unplanned errors, health failures, restarts or swap churn. Report AI latency and quota/capacity rejections alongside the one-operation concurrency limit.
+
+**Recommended concurrent user capacity is pending VM measurement.** Record the largest cohort that passes twice as the initial active-session recommendation for the tested mix. Document the workload and separate limits for simultaneous AI and document work. If a test exceeds a limit, stop growing the cohort and record the last passing one. Release approval requires a dated result in the deployment record.
+
+## 9. Ubuntu and an independent recovery machine · encryption and rollback
 
 On an **independent trusted recovery machine**, use `age-keygen -o drishya-recovery.agekey` to create an identity, and export only its public recipient with `age-keygen -y drishya-recovery.agekey > drishya-recipients.txt`. Keep the identity offline and upload only the recipient file to the VM. These tools are optional operator infrastructure, independent of the app. Choose an encrypted off-host destination you already control.
 
@@ -198,9 +221,9 @@ dc up -d --wait api
 
 Copy the encrypted bundle to the agreed off-host store over a trusted channel and verify `sha256sum -c SHA256SUMS` from the bundle directory. On the trusted recovery machine, inspect both decrypted streams with `age -d -i private.agekey database.dump.age | pg_restore --list` and `age -d -i private.agekey resumes.tar.gz.age | tar -tzf -`. Rehearse restore with a fresh isolated database and an empty uploads location. Apply PostgreSQL grants and check the Alembic revision, table counts and a private download before a deliberate cutover. Retain known-good image tags and tested backups independently. Avoid rollback to an older API against an ahead schema; readiness requires the expected head. Re-lock the Caddy edge and disable registration immediately if rollback is needed. [Production recovery guide](PRODUCTION.md#backups-and-recovery) · [age encryption](https://github.com/FiloSottile/age)
 
-## 9. Final activation · operator decision required
+## 10. Final activation · operator decision required
 
-Before asking to activate, record successful CI on the exact revision, actual ARM64 builds, restart and persistence results, HTTPS and network isolation, live SMTP and Nova verification, enabled-module browser checks, tenant and operator authorization, an off-host restore drill, and your approval of the completed [privacy and terms drafts](LEGAL_DRAFTS.md). Resolve the operator, support contact, hosting and processing regions, retention, deletion, and public AI/data policy. A free provider’s availability by itself does not authorize processing real resumes.
+Before asking to activate, record successful CI on the exact revision, actual ARM64 builds, restart and persistence results, HTTPS and network isolation, live SMTP and Nova verification, enabled-module browser checks, tenant and operator authorization, measured one-core capacity, an off-host restore drill, and your approval of the completed [privacy and terms drafts](LEGAL_DRAFTS.md). Resolve the operator, support contact, hosting and processing regions, retention, deletion, and public AI/data policy. A free provider’s availability by itself does not authorize processing real resumes.
 
 **Only after your final approval**, blank `PRODUCTION_PRELAUNCH_EMAILS`, set `PUBLIC_REGISTRATION_ENABLED=true` in the production API env, and recreate the API. While the edge is still locked, check `/api/platform/status` reports `registration: open` and a fresh verified signup succeeds. Then set `DRISHYA_EDGE_ACCESS=public` in the Compose env, decide whether to retain no-indexing, and recreate the web service.
 

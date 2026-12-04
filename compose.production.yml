@@ -10,23 +10,53 @@ services:
   db:
     env_file: !override [deploy/secrets/production/database.env]
     logging: *production-logging
+    mem_limit: 1536m
+    shm_size: 128m
+    cpu_shares: 768
+    command:
+      - postgres
+      - -c
+      - max_connections=20
+      - -c
+      - shared_buffers=256MB
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=64MB
+      - -c
+      - autovacuum_work_mem=64MB
+      - -c
+      - max_parallel_workers=0
   api:
     env_file: !override [deploy/secrets/production/api.env]
     environment:
       APP_ENVIRONMENT: production
       FORWARDED_ALLOW_IPS: 172.29.43.10
+      DB_POOL_SIZE: 4
+      DB_MAX_OVERFLOW: 1
+      SYNC_THREAD_LIMIT: 12
+      DOCUMENT_MAX_CONCURRENCY: 2
+      AI_MAX_CONCURRENCY: 1
     logging: *production-logging
+    mem_limit: 1536m
+    cpu_shares: 1024
+    tmpfs: !override ["/tmp:mode=1777,size=128m"]
   migrate:
     env_file: !override [deploy/secrets/production/migration.env]
     environment:
       APP_ENVIRONMENT: production
+    mem_limit: 768m
+    cpu_shares: 256
   web:
     logging: *production-logging
+    mem_limit: 256m
+    cpu_shares: 256
     command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile.production", "--adapter", "caddyfile"]
     environment:
       DRISHYA_EDGE_ACCESS: ${DRISHYA_EDGE_ACCESS:-locked}
       DRISHYA_OPERATOR_IP: ${DRISHYA_OPERATOR_IP:-127.0.0.1}
       DRISHYA_ROBOTS: ${DRISHYA_ROBOTS:-noindex, nofollow}
+      GOMEMLIMIT: 192MiB
     networks:
       private:
         ipv4_address: 172.29.43.10

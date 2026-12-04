@@ -28,6 +28,8 @@ class Settings(BaseSettings):
     db_max_overflow: int = Field(default=2, ge=0, le=16)
     db_pool_timeout: int = Field(default=5, ge=1, le=30)
     db_connect_timeout: int = Field(default=5, ge=1, le=30)
+    sync_thread_limit: int = Field(default=40, ge=1, le=100)
+    document_max_concurrency: int = Field(default=0, ge=0, le=32)
     resume_upload_limit: int = Field(default=50, ge=1, le=400)
     resume_version_limit: int = Field(default=30, ge=5, le=100)
     access_token_expire_minutes: int = Field(default=1440, ge=5, le=1440)

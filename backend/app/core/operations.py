@@ -8,6 +8,7 @@ from time import perf_counter
 from uuid import uuid4
 
 from alembic.script import ScriptDirectory
+from anyio.to_thread import current_default_thread_limiter
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
@@ -58,11 +59,16 @@ async def lifespan(_app):
     settings = get_settings()
     if settings.deployed:
         verify_upload_storage()
-    if settings.deployed:
         log_event("application.started", version=settings.app_version, environment=settings.app_environment)
-    yield
-    if settings.deployed:
-        log_event("application.stopped")
+    limiter = current_default_thread_limiter()
+    previous_tokens = limiter.total_tokens
+    limiter.total_tokens = settings.sync_thread_limit
+    try:
+        yield
+    finally:
+        limiter.total_tokens = previous_tokens
+        if settings.deployed:
+            log_event("application.stopped")
 
 
 class RequestTelemetry:

@@ -1,5 +1,12 @@
 {
 	admin off
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 3m
+			idle 2m
+		}
+	}
 }
 
 {$DRISHYA_SITE_ADDRESS} {
