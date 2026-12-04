@@ -1,0 +1,19 @@
+name: drishya-staging
+
+services:
+  db:
+    env_file: !override [deploy/secrets/staging/database.env]
+  api:
+    env_file: !override [deploy/secrets/staging/api.env]
+    environment:
+      APP_ENVIRONMENT: staging
+  migrate:
+    env_file: !override [deploy/secrets/staging/migration.env]
+    environment:
+      APP_ENVIRONMENT: staging
+  web:
+    environment:
+      DRISHYA_SITE_ADDRESS: ":8080"
+      DRISHYA_ROBOTS: "noindex, nofollow"
+      DRISHYA_PROXY_SCHEME: https
+    ports: !override ["127.0.0.1:8080:8080"]
