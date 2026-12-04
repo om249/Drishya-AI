@@ -1,0 +1,22 @@
+name: Validate production candidate
+on:
+  push:
+    branches: [batch-12-2-production]
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    uses: ./.github/workflows/ci.yml
+  container-smoke:
+    uses: ./.github/workflows/container-smoke.yml
+  record-candidate:
+    needs: [tests, container-smoke]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Record tested revision
+        shell: bash
+        run: |
+          printf 'Tested candidate commit: %s\n\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Promote this exact revision from the approved VM console after operator sign-off.\n' >> "$GITHUB_STEP_SUMMARY"

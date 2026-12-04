@@ -41,14 +41,22 @@ def create_otp() -> str:
     return f"{randbelow(1_000_000):06d}"
 
 
+def require_registration_access(email: str) -> None:
+    if not get_settings().permits_registration(email):
+        raise HTTPException(403, "Registration is currently restricted.")
+
+
 def dispatch_verification(name: str, email: str, password_hash: str, db: Session) -> None:
     pending = db.scalar(select(EmailVerification).where(EmailVerification.email == email).with_for_update())
+    now = datetime.now(timezone.utc)
+    if pending and utc(pending.expires_at) > now + timedelta(minutes=9):
+        raise HTTPException(429, "Wait one minute before requesting another verification code.", headers={"Retry-After": "60"})
     code = create_otp()
     if pending:
         pending.name, pending.password_hash, pending.otp_hash = name, password_hash, hash_password(code)
-        pending.expires_at, pending.attempts = datetime.now(timezone.utc) + timedelta(minutes=10), 0
+        pending.expires_at, pending.attempts = now + timedelta(minutes=10), 0
     else:
-        db.add(EmailVerification(name=name, email=email, password_hash=password_hash, otp_hash=hash_password(code), expires_at=datetime.now(timezone.utc) + timedelta(minutes=10)))
+        db.add(EmailVerification(name=name, email=email, password_hash=password_hash, otp_hash=hash_password(code), expires_at=now + timedelta(minutes=10)))
     db.flush()
     send_registration_otp(email, code)
 
@@ -56,12 +64,15 @@ def dispatch_verification(name: str, email: str, password_hash: str, db: Session
 @router.post("/register", response_model=MessageResponse, status_code=status.HTTP_202_ACCEPTED)
 def register_user(payload: RegisterRequest, db: DbSession) -> MessageResponse:
     email = str(payload.email).lower()
+    require_registration_access(email)
     if db.scalar(select(User).where(User.email == email)):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Email is already registered")
 
     try:
         dispatch_verification(payload.name.strip(), email, hash_password(payload.password), db)
         db.commit()
+    except HTTPException:
+        raise
     except IntegrityError as error:
         db.rollback()
         raise HTTPException(status_code=409, detail="Registration is already in progress.") from error
@@ -78,6 +89,7 @@ def register_user(payload: RegisterRequest, db: DbSession) -> MessageResponse:
 @router.post("/verify-registration", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
 def verify_registration(payload: VerifyRegistrationRequest, db: DbSession) -> User:
     email = str(payload.email).lower()
+    require_registration_access(email)
     pending = db.scalar(select(EmailVerification).where(EmailVerification.email == email).with_for_update())
     if pending is None or utc(pending.expires_at) < datetime.now(timezone.utc):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Verification code has expired")
@@ -97,14 +109,19 @@ def verify_registration(payload: VerifyRegistrationRequest, db: DbSession) -> Us
 
 @router.post("/resend-verification", response_model=MessageResponse, status_code=status.HTTP_202_ACCEPTED)
 def resend_verification(payload: EmailRequest, db: DbSession) -> MessageResponse:
-    pending = db.scalar(select(EmailVerification).where(EmailVerification.email == str(payload.email).lower()).with_for_update())
+    email = str(payload.email).lower()
+    require_registration_access(email)
+    pending = db.scalar(select(EmailVerification).where(EmailVerification.email == email).with_for_update())
     if pending is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No pending registration found")
     try:
         dispatch_verification(pending.name, pending.email, pending.password_hash, db)
         db.commit()
+    except HTTPException:
+        raise
     except Exception as error:
         db.rollback()
+        logger.warning("Verification resend delivery failed (%s)", type(error).__name__)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Verification email could not be delivered. Please try again.",
@@ -116,7 +133,7 @@ def resend_verification(payload: EmailRequest, db: DbSession) -> MessageResponse
 def login(payload: LoginRequest, db: DbSession) -> TokenResponse:
     user = db.scalar(select(User).where(User.email == str(payload.email).lower()))
     valid = verify_password(payload.password, user.password_hash if user else dummy_password_hash())
-    if user is None or not valid:
+    if user is None or not valid or not get_settings().permits_account(user.email):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect email or password",
@@ -129,7 +146,7 @@ def login(payload: LoginRequest, db: DbSession) -> TokenResponse:
 def request_reset(payload: EmailRequest, db: DbSession):
     response = MessageResponse(message="If the account exists, a reset code will be sent to your email.")
     user = db.scalar(select(User).where(User.email == str(payload.email).lower()).with_for_update())
-    if user is None:
+    if user is None or not get_settings().permits_account(user.email):
         return response
     reset = db.get(PasswordReset, user.id)
     now = datetime.now(timezone.utc)
@@ -158,7 +175,7 @@ def confirm_reset(payload: ConfirmPasswordReset, db: DbSession):
     user = db.scalar(select(User).where(User.email == str(payload.email).lower()).with_for_update())
     reset = db.get(PasswordReset, user.id) if user else None
     invalid_code = HTTPException(status_code=400, detail="The reset code is invalid or expired.")
-    if not reset or utc(reset.expires_at) <= datetime.now(timezone.utc) or reset.attempts >= 5:
+    if not reset or not get_settings().permits_account(user.email) or utc(reset.expires_at) <= datetime.now(timezone.utc) or reset.attempts >= 5:
         raise invalid_code
     if not verify_password(payload.code, reset.otp_hash):
         reset.attempts += 1

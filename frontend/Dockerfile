@@ -7,5 +7,5 @@ ENV VITE_API_URL=/api
 RUN npm run build
 
 FROM caddy:2-alpine
-COPY deploy/Caddyfile /etc/caddy/Caddyfile
+COPY deploy/Caddyfile deploy/Caddyfile.site deploy/Caddyfile.production /etc/caddy/
 COPY --from=build /frontend/dist /srv

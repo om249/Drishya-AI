@@ -39,7 +39,7 @@ export default function App() {
   }
 
   if (!signed) {
-    if (!authView) return <Landing theme={theme} setTheme={setTheme} onSignIn={() => setAuthView('login')} onRegister={() => setAuthView('register')} />
+    if (!authView) return <Landing theme={theme} setTheme={setTheme} onSignIn={() => setAuthView('login')} onRegister={platform?.registration === 'closed' ? undefined : () => setAuthView('register')} />
     return <Suspense fallback={<LoadingState />}><Auth key={authView} initialRegister={authView === 'register'} theme={theme} setTheme={setTheme}
       onHome={() => setAuthView(null)} done={() => { setSigned(true); setAuthView(null) }} /></Suspense>
   }

@@ -144,6 +144,6 @@ def public_status():
     settings = get_settings()
     return {
         "version": settings.app_version, "features": settings.flags,
-        "maintenance": settings.maintenance_mode,
+        "maintenance": settings.maintenance_mode, "registration": settings.registration_mode,
         "message": settings.maintenance_message if settings.maintenance_mode else None,
     }

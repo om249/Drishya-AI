@@ -30,8 +30,9 @@ def get_current_user(
         detail="Could not validate credentials",
         headers={"WWW-Authenticate": "Bearer"},
     )
+    settings = get_settings()
     try:
-        payload = jwt.decode(token, get_settings().secret_key.get_secret_value(), algorithms=[ALGORITHM], options={"require": ["sub", "exp"]})
+        payload = jwt.decode(token, settings.secret_key.get_secret_value(), algorithms=[ALGORITHM], options={"require": ["sub", "exp"]})
         user_id = payload.get("sub")
         if not isinstance(user_id, str):
             raise credentials_error
@@ -39,7 +40,7 @@ def get_current_user(
         raise credentials_error from error
 
     user = db.scalar(select(User).where(User.id == int(user_id))) if user_id.isascii() and user_id.isdigit() and len(user_id) <= 10 and int(user_id) <= 2147483647 else None
-    if user is None or user.auth_version != payload.get("av", 0) or db.get(RevokedSession, token_digest(token)):
+    if user is None or not settings.permits_account(user.email) or user.auth_version != payload.get("av", 0) or db.get(RevokedSession, token_digest(token)):
         raise credentials_error
     return user
 

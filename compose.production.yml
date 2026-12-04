@@ -1,0 +1,39 @@
+name: drishya-production
+
+x-production-logging: &production-logging
+  driver: local
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  db:
+    env_file: !override [deploy/secrets/production/database.env]
+    logging: *production-logging
+  api:
+    env_file: !override [deploy/secrets/production/api.env]
+    environment:
+      APP_ENVIRONMENT: production
+      FORWARDED_ALLOW_IPS: 172.29.43.10
+    logging: *production-logging
+  migrate:
+    env_file: !override [deploy/secrets/production/migration.env]
+    environment:
+      APP_ENVIRONMENT: production
+  web:
+    logging: *production-logging
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile.production", "--adapter", "caddyfile"]
+    environment:
+      DRISHYA_EDGE_ACCESS: ${DRISHYA_EDGE_ACCESS:-locked}
+      DRISHYA_OPERATOR_IP: ${DRISHYA_OPERATOR_IP:-127.0.0.1}
+    networks:
+      private:
+        ipv4_address: 172.29.43.10
+    # ACME and public HTTPS over TCP. The API, DB and Caddy admin remain private.
+    ports: !override ["80:80/tcp", "443:443/tcp"]
+
+networks:
+  private:
+    ipam:
+      config: !override
+        - subnet: 172.29.43.0/24
