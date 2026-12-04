@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
+from email_validator import EmailNotValidError, validate_email
 from pydantic import Field, PostgresDsn, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -19,11 +20,16 @@ class Settings(BaseSettings):
     secret_key: SecretStr
     allowed_hosts: str = ""
     frontend_origins: str = ""
+    staging_invited_emails: SecretStr = SecretStr("")
+    production_prelaunch_emails: SecretStr = SecretStr("")
+    public_registration_enabled: bool = False
     upload_root: Path = DEFAULT_RESUME_ROOT
     db_pool_size: int = Field(default=4, ge=1, le=32)
     db_max_overflow: int = Field(default=2, ge=0, le=16)
     db_pool_timeout: int = Field(default=5, ge=1, le=30)
     db_connect_timeout: int = Field(default=5, ge=1, le=30)
+    sync_thread_limit: int = Field(default=40, ge=1, le=100)
+    document_max_concurrency: int = Field(default=0, ge=0, le=32)
     resume_upload_limit: int = Field(default=50, ge=1, le=400)
     resume_version_limit: int = Field(default=30, ge=5, le=100)
     access_token_expire_minutes: int = Field(default=1440, ge=5, le=1440)
@@ -75,6 +81,33 @@ class Settings(BaseSettings):
             return origins
         return ["http://localhost:5173", "http://127.0.0.1:5173"]
 
+    @staticmethod
+    def parse_email_list(value: SecretStr) -> frozenset[str]:
+        return frozenset(
+            validate_email(email.strip(), check_deliverability=False).normalized.lower()
+            for email in value.get_secret_value().split(",") if email.strip()
+        )
+
+    @property
+    def invited_emails(self) -> frozenset[str]:
+        return self.parse_email_list(self.staging_invited_emails)
+
+    def permits_registration(self, email: str) -> bool:
+        if self.app_environment == "production":
+            return self.public_registration_enabled or email.lower() in self.parse_email_list(self.production_prelaunch_emails)
+        return self.permits_account(email)
+
+    def permits_account(self, email: str) -> bool:
+        return self.app_environment != "staging" or email.lower() in self.invited_emails
+
+    @property
+    def registration_mode(self) -> str:
+        if self.app_environment == "staging":
+            return "invite-only" if self.invited_emails else "closed"
+        if self.app_environment == "production" and not self.public_registration_enabled:
+            return "invite-only" if self.parse_email_list(self.production_prelaunch_emails) else "closed"
+        return "open"
+
     @property
     def flags(self) -> dict[str, bool]:
         return {
@@ -84,6 +117,18 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_environment(self):
+        if self.app_environment == "staging":
+            try:
+                self.invited_emails
+            except EmailNotValidError:
+                raise ValueError("STAGING_INVITED_EMAILS must contain valid email addresses.") from None
+        if self.app_environment == "production":
+            try:
+                self.parse_email_list(self.production_prelaunch_emails)
+            except EmailNotValidError:
+                raise ValueError("PRODUCTION_PRELAUNCH_EMAILS must contain valid email addresses.") from None
+            if self.openrouter_api_key and self.openrouter_model and not self.openrouter_model.endswith(":free"):
+                raise ValueError("Select an explicit :free OpenRouter model in production.")
         for origin in self.origins:
             parsed = urlsplit(origin)
             if (parsed.scheme not in ({"https"} if self.deployed else {"http", "https"})
